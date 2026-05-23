@@ -280,7 +280,10 @@ export class IntegrationAccountStore {
   }
 
   async getByProvider(providerId: IntegrationProviderId): Promise<IntegrationAccountRecord | null> {
-    return (await this.load()).accounts.find((a: IntegrationAccountRecord) => a.providerId === providerId && a.status !== "disconnected") ?? null;
+    const candidates = (await this.load()).accounts.filter(
+      (a: IntegrationAccountRecord) => a.providerId === providerId && a.status !== "disconnected"
+    );
+    return candidates.find((a) => a.status === "connected") ?? candidates[0] ?? null;
   }
 
   async upsert(input: Omit<IntegrationAccountRecord, "createdAt" | "updatedAt">): Promise<IntegrationAccountRecord> {
@@ -348,6 +351,7 @@ export interface OAuthTokenExchangeResult {
   expiresIn?: number;
   tokenType?: string;
   idToken?: string;
+  grantedScopes?: string[];
 }
 
 export interface OAuthClient {
@@ -375,6 +379,12 @@ function buildTokenResult(payload: Record<string, unknown>): OAuthTokenExchangeR
   if (payload.expires_in) out.expiresIn = Number(payload.expires_in);
   if (payload.token_type) out.tokenType = String(payload.token_type);
   if (payload.id_token) out.idToken = String(payload.id_token);
+  if (typeof payload.scope === "string" && payload.scope.trim().length > 0) {
+    out.grantedScopes = payload.scope
+      .split(/\s+/)
+      .map((scope) => scope.trim())
+      .filter((scope) => scope.length > 0);
+  }
   return out;
 }
 
@@ -527,7 +537,10 @@ export class OAuthFlowService {
       connectorId: consumed.connectorId,
       providerAccountId: `google-account:${randomUUID().slice(0, 12)}`,
       status: "connected",
-      scopesGranted: consumed.scopes,
+      scopesGranted:
+        exchanged.grantedScopes && exchanged.grantedScopes.length > 0
+          ? exchanged.grantedScopes
+          : consumed.scopes,
       tokenReference,
       refreshTokenReference: refreshReference,
       tokenExpiresAt: expiresAt,
@@ -569,6 +582,10 @@ export class OAuthFlowService {
     return this.options.accountStore.upsert({
       ...account,
       status: "connected",
+      scopesGranted:
+        result.grantedScopes && result.grantedScopes.length > 0
+          ? result.grantedScopes
+          : account.scopesGranted,
       tokenExpiresAt: expiresAt,
       lastRefreshAt: new Date().toISOString(),
       lastError: null

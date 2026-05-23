@@ -441,6 +441,9 @@ async function main(): Promise<void> {
         }
 
         let pollingAckEventId: string | null = null;
+        const isCallbackUpdate = Boolean(
+          (normalized.metadata as { telegram?: { callbackQueryId?: unknown } } | undefined)?.telegram?.callbackQueryId
+        );
         try {
           const event = await publishNormalizedInboundEvent({
             normalized,
@@ -467,9 +470,6 @@ async function main(): Promise<void> {
             })
           );
 
-          const isCallbackUpdate = Boolean(
-            (normalized.metadata as { telegram?: { callbackQueryId?: unknown } } | undefined)?.telegram?.callbackQueryId
-          );
           if (!isCallbackUpdate) {
             ackManager.startRequest({
               requestId: event.eventId,

@@ -112,18 +112,24 @@ export function evaluatePolicy(
     });
   }
 
-  const chosen = matches[0]!;
-  const missingCapabilities = chosen.rule.requiredCapabilities.filter(
-    (required) => !request.requestedCapabilities.some((capability) => capability.capabilityId === required)
+  const chosen = matches.find((entry) =>
+    entry.rule.requiredCapabilities.every((required) =>
+      request.requestedCapabilities.some((capability) => capability.capabilityId === required)
+    )
   );
-  if (missingCapabilities.length > 0) {
+
+  if (!chosen) {
+    const blocked = matches[0]!;
+    const missingCapabilities = blocked.rule.requiredCapabilities.filter(
+      (required) => !request.requestedCapabilities.some((capability) => capability.capabilityId === required)
+    );
     return buildDecision({
       request,
       policySet,
       decision: "DENY",
       reasonCodes: ["MISSING_REQUIRED_CAPABILITY", ...missingCapabilities.map((value) => `CAP:${value}`)],
       approvalRequired: false,
-      matched: chosen,
+      matched: blocked,
       risk,
       ttlSeconds: options.defaultDecisionTtlSeconds
     });

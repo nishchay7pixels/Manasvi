@@ -846,7 +846,7 @@
           "actionClasses": ["write"],
           "resourceClasses": ["service-endpoint"],
           "resourceIdPatterns": ["integration:google:calendar"],
-          "requiredCapabilities": [],
+          "requiredCapabilities": ["integration.google.capability.calendar.delete_event"],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,

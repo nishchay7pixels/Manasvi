@@ -224,10 +224,54 @@ const calendarWriteBaseSchema = z.object({
   pluginId: z.string().min(1).optional()
 });
 
-const calendarAttendeeSchema = z.object({
-  email: z.string().email(),
-  displayName: z.string().optional()
-});
+const ATTENDEE_EMAIL_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+
+function normalizeCalendarAttendeeInput(
+  value: unknown
+): { email: string; displayName?: string } | undefined {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    const emailMatch = ATTENDEE_EMAIL_PATTERN.exec(trimmed);
+    if (!emailMatch) return undefined;
+    const email = emailMatch[0];
+    const withoutEmail = `${trimmed.slice(0, emailMatch.index)} ${trimmed.slice(emailMatch.index + email.length)}`
+      .replace(/[<>()"'[\],]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return withoutEmail ? { email, displayName: withoutEmail } : { email };
+  }
+
+  if (value && typeof value === "object") {
+    const candidate = value as { email?: unknown; displayName?: unknown; name?: unknown };
+    if (typeof candidate.email !== "string" || candidate.email.trim().length === 0) {
+      return undefined;
+    }
+    const email = candidate.email.trim();
+    const displayName =
+      typeof candidate.displayName === "string" && candidate.displayName.trim().length > 0
+        ? candidate.displayName.trim()
+        : typeof candidate.name === "string" && candidate.name.trim().length > 0
+          ? candidate.name.trim()
+          : undefined;
+    return displayName ? { email, displayName } : { email };
+  }
+
+  return undefined;
+}
+
+const calendarAttendeeSchema = z.preprocess(
+  (value) => normalizeCalendarAttendeeInput(value),
+  z.object({
+    email: z.string().email(),
+    displayName: z.string().optional()
+  })
+);
+
+const calendarAttendeesSchema = z.preprocess(
+  (value) => (typeof value === "string" || (value && typeof value === "object" && !Array.isArray(value)) ? [value] : value),
+  z.array(calendarAttendeeSchema)
+);
 
 const calendarReminderSchema = z.object({
   useDefault: z.boolean().optional(),
@@ -245,7 +289,7 @@ const calendarCreateEventSchema = calendarWriteBaseSchema.extend({
   timeZone: z.string().optional(),
   description: z.string().max(8000).optional(),
   location: z.string().max(500).optional(),
-  attendees: z.array(calendarAttendeeSchema).optional(),
+  attendees: calendarAttendeesSchema.optional(),
   reminders: calendarReminderSchema.optional(),
   visibility: z.enum(["default", "public", "private", "confidential"]).optional(),
   guestsCanModify: z.boolean().optional(),
@@ -262,7 +306,7 @@ const calendarUpdateEventSchema = calendarWriteBaseSchema.extend({
   startDateTime: z.string().optional(),
   endDateTime: z.string().optional(),
   timeZone: z.string().optional(),
-  attendeesToAdd: z.array(calendarAttendeeSchema).optional(),
+  attendeesToAdd: calendarAttendeesSchema.optional(),
   attendeesToRemove: z.array(z.string().email()).optional(),
   reminders: calendarReminderSchema.optional(),
   visibility: z.enum(["default", "public", "private", "confidential"]).optional(),
@@ -1795,7 +1839,15 @@ async function main(): Promise<void> {
           Date.parse(account.tokenExpiresAt) <= Date.now();
         if (tokenExpired && account.refreshTokenReference) {
           try { account = await oauth.refreshGoogle(account); }
-          catch (error) { await accountStore.setStatus(account.accountId, "refresh_failed", error instanceof Error ? error.message : "unknown"); }
+          catch (error) {
+            const msg = error instanceof Error ? error.message : "unknown";
+            await accountStore.setStatus(account.accountId, "refresh_failed", msg);
+            respondJson(res, 401, {
+              schemaVersion: CONTRACT_SCHEMA_VERSION, providerId: "google", connector: "calendar-write",
+              error: { code: "GOOGLE_REAUTH_REQUIRED", message: msg, remediation: "Reconnect your Google account to restore calendar write access." }
+            });
+            return { allowed: false as const, account: null };
+          }
         }
         if (!account.tokenReference) {
           respondJson(res, 400, { schemaVersion: CONTRACT_SCHEMA_VERSION, error: "Google integration token reference missing" });
@@ -1819,13 +1871,28 @@ async function main(): Promise<void> {
           });
           return true;
         }
-        const matched = message.match(/Calendar API write failed \((\d+)\)/);
+        const matched = message.match(/Calendar API (?:write|request) failed \((\d+)\)/);
         if (!matched) return false;
         const upstreamStatus = Number(matched[1]);
         const isAuthz = upstreamStatus === 401 || upstreamStatus === 403;
+        const missingWriteScope =
+          isAuthz &&
+          /(insufficientPermissions|insufficient authentication scopes|Request had insufficient authentication scopes)/i.test(
+            message
+          );
         respondJson(res, isAuthz ? 403 : 502, {
           schemaVersion: CONTRACT_SCHEMA_VERSION, providerId: "google", connector: "calendar-write",
-          error: { code: isAuthz ? "CALENDAR_WRITE_AUTHORIZATION_FAILED" : "CALENDAR_WRITE_UPSTREAM_ERROR", message, upstreamStatus }
+          error: {
+            code: isAuthz ? "CALENDAR_WRITE_AUTHORIZATION_FAILED" : "CALENDAR_WRITE_UPSTREAM_ERROR",
+            message,
+            upstreamStatus,
+            ...(missingWriteScope
+              ? {
+                  remediation:
+                    "Reconnect Google integration with calendar write scope: pnpm manasvi integrations add google calendar-write"
+                }
+              : {})
+          }
         });
         return true;
       };

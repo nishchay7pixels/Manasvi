@@ -428,6 +428,12 @@ function buildSystemInstruction(): string {
     "- Use calendar tools only for calendar lookup, availability checks, event creation, event updates, or scheduling actions.",
     "- For tool.calendar-create-event, always include required input fields: summary, startDateTime, endDateTime (ISO-8601).",
     "- Do not use generic fields like title/date/time for tool.calendar-create-event.",
+    "- A person's name alone is not enough to make them a calendar attendee. If the user only gives a name, keep it in the event summary/context and do not populate attendees.",
+    "- When inviting calendar attendees, use the attendees field. If an attendee email is known, include it. If both a name and email are known, include the email and set displayName from the person's name.",
+    "- If the user mentions only a person's name for a calendar invite and no email is available in context, ask for the missing email instead of guessing.",
+    "- Only populate calendar attendees when an email address is present or the user explicitly asks to invite someone and their email is already known in context.",
+    "- Resolve relative calendar dates such as today, tomorrow, tonight, next Monday, and this Friday using the current runtime date/time and timezone supplied in the user prompt.",
+    "- When a calendar request already specifies a relative day like tomorrow, do not ask the user for the date again. Ask only for the missing time or other essential details.",
     "- Use email/message tools only when the user asks to read, draft, send, forward, archive, label, or delete messages.",
     "- Use file tools only for file content, file metadata, or file modification requests.",
     "",
@@ -496,6 +502,8 @@ function buildSystemInstruction(): string {
 
 function buildUserPrompt(input: ModelInvocationRequest): string {
   const parts: string[] = [];
+  const now = new Date();
+  const runtimeTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
   if (input.availableTools && input.availableTools.length > 0) {
     const toolLines = input.availableTools.map((t) => {
@@ -532,6 +540,15 @@ function buildUserPrompt(input: ModelInvocationRequest): string {
   if (contextSnippet.trim().length > 0) {
     parts.push(`Context:\n${contextSnippet}`);
   }
+
+  parts.push(
+    [
+      "Runtime date/time context:",
+      `- Current ISO timestamp: ${now.toISOString()}`,
+      `- Current local date/time: ${now.toLocaleString("en-US", { timeZone: runtimeTimeZone, hour12: false })}`,
+      `- Runtime timezone: ${runtimeTimeZone}`
+    ].join("\n")
+  );
 
   parts.push(`User input:\n${input.userInput}`);
 

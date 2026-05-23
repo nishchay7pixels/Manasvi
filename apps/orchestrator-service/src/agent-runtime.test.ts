@@ -220,9 +220,11 @@ function createRuntime(options: {
       status: "completed" | "failed" | "timed_out" | "rejected";
       result: Record<string, unknown>;
       error?: { code: string; message: string };
+      failure?: { code: string; message: string };
     };
     toolOutput?: Record<string, unknown>;
   };
+  createApprovalRequest?: (intent: AgentRunRecord["intents"][number]) => Promise<{ approvalRequestId: string }>;
 }) {
   const policyQueue = [...(options.policyDecisions ?? [basePolicyDecision()])];
   const runtime = new GovernedAgentRuntime({
@@ -245,7 +247,8 @@ function createRuntime(options: {
     plannerProvider: new SequencePlannerProvider(options.plannerSequence),
     toolRegistry: new InMemoryToolRegistry({ preloadBuiltIns: true }),
     servicePrincipal: { principalType: "service", principalId: "service:orchestrator-service" },
-    createApprovalRequest: async () => ({ approvalRequestId: `approval:${randomUUID()}` }),
+    createApprovalRequest:
+      options.createApprovalRequest ?? (async () => ({ approvalRequestId: `approval:${randomUUID()}` })),
     submitApprovalDecision: async () => ({ state: "approved" }),
     intentSigning: { keyId: "test-k1", secret: "test-signing-secret" },
     issueSystemArtifact: async () => ({
@@ -356,6 +359,359 @@ test("action proposal becomes intent and executes through governed path", async 
   assert.match(run.outcome.responseText ?? "", /observations=/);
 });
 
+test("calendar attendee strings are normalized before tool execution", async () => {
+  let capturedInput: Record<string, unknown> | undefined;
+  const runtime = new GovernedAgentRuntime({
+    policyClient: {
+      evaluate: async () => basePolicyDecision()
+    },
+    memoryClient: {
+      getContextCandidates: async () => ({
+        schemaVersion: "1.0",
+        records: [],
+        trace: {
+          traceId: randomUUID(),
+          correlationId: randomUUID()
+        }
+      })
+    },
+    contextAssembler: {
+      assembleForMessage: async ({ message }: { message: { text: string } }) => buildAssembledContext(message.text)
+    } as never,
+    plannerProvider: new SequencePlannerProvider([
+      {
+        decision: {
+          decisionType: "action_proposal",
+          proposal: {
+            proposalType: "tool_invocation",
+            proposalId: "proposal:calendar-1",
+            toolId: "tool.calendar-create-event",
+            purpose: "Create the requested meeting.",
+            input: {
+              summary: "Meeting",
+              startDateTime: "2026-05-24T16:00:00+05:30",
+              endDateTime: "2026-05-24T17:00:00+05:30",
+              attendees: ["Nishchay Verma <nishchay.androidverma@gmail.com>"]
+            }
+          }
+        }
+      },
+      {
+        decision: {
+          decisionType: "final_response",
+          responseText: "Done"
+        }
+      }
+    ]),
+    toolRegistry: new InMemoryToolRegistry({ preloadBuiltIns: true }),
+    servicePrincipal: { principalType: "service", principalId: "service:orchestrator-service" },
+    createApprovalRequest: async () => ({ approvalRequestId: `approval:${randomUUID()}` }),
+    submitApprovalDecision: async () => ({ state: "approved" }),
+    intentSigning: { keyId: "test-k1", secret: "test-signing-secret" },
+    issueSystemArtifact: async () => ({
+      artifact: {
+        schemaVersion: "1.0",
+        artifactId: `artifact:${randomUUID()}`,
+        intentId: "intent:placeholder",
+        intentVersion: "1.0",
+        intentPayloadHash: "hash",
+        approvalState: "not_required",
+        issuedAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        issuedByService: "approval-service",
+        approvalRecordId: "approval-record:1",
+        policyDecisionId: "decision:1",
+        nonce: `nonce:${randomUUID()}`,
+        trace: {
+          traceId: randomUUID(),
+          correlationId: randomUUID()
+        },
+        signature: {
+          algorithm: "hmac-sha256",
+          keyId: "local-k1",
+          value: "sig"
+        },
+        tokenVersion: "1.0"
+      }
+    }),
+    executeToolContract: async (contract) => {
+      capturedInput = contract.invocation.input as Record<string, unknown>;
+      return {
+        resultArtifact: {
+          status: "completed",
+          result: {
+            eventId: "evt-1",
+            calendarId: "primary",
+            htmlLink: null,
+            status: "confirmed",
+            summary: "Meeting",
+            startIso: "2026-05-24T16:00:00+05:30",
+            endIso: "2026-05-24T17:00:00+05:30",
+            attendeeCount: 1,
+            hasAttendees: true,
+            actionId: "calendar.event.create_with_attendees",
+            conflictCheck: null
+          }
+        },
+        toolOutput: {
+          eventId: "evt-1",
+          calendarId: "primary",
+          htmlLink: null,
+          status: "confirmed",
+          summary: "Meeting",
+          startIso: "2026-05-24T16:00:00+05:30",
+          endIso: "2026-05-24T17:00:00+05:30",
+          attendeeCount: 1,
+          hasAttendees: true,
+          actionId: "calendar.event.create_with_attendees",
+          conflictCheck: null
+        }
+      };
+    }
+  });
+
+  const run = await runRuntime(runtime, {
+    messageText: "Schedule tomorrow at 4 with Nishchay Verma"
+  });
+  assert.equal(run.outcome.status, "completed");
+  assert.deepEqual(capturedInput?.attendees, [
+    { email: "nishchay.androidverma@gmail.com", displayName: "Nishchay Verma" }
+  ]);
+});
+
+test("calendar attendee names without email are stripped before tool execution", async () => {
+  let capturedInput: Record<string, unknown> | undefined;
+  const runtime = new GovernedAgentRuntime({
+    policyClient: {
+      evaluate: async () => basePolicyDecision()
+    },
+    memoryClient: {
+      getContextCandidates: async () => ({
+        schemaVersion: "1.0",
+        records: [],
+        trace: {
+          traceId: randomUUID(),
+          correlationId: randomUUID()
+        }
+      })
+    },
+    contextAssembler: {
+      assembleForMessage: async ({ message }: { message: { text: string } }) => buildAssembledContext(message.text)
+    } as never,
+    plannerProvider: new SequencePlannerProvider([
+      {
+        decision: {
+          decisionType: "action_proposal",
+          proposal: {
+            proposalType: "tool_invocation",
+            proposalId: "proposal:calendar-name-only",
+            toolId: "tool.calendar-create-event",
+            purpose: "Create the requested meeting.",
+            input: {
+              summary: "Meeting with Rahul",
+              startDateTime: "2026-05-24T16:00:00+05:30",
+              endDateTime: "2026-05-24T17:00:00+05:30",
+              attendees: ["Rahul"]
+            }
+          }
+        }
+      },
+      {
+        decision: {
+          decisionType: "final_response",
+          responseText: "Done"
+        }
+      }
+    ]),
+    toolRegistry: new InMemoryToolRegistry({ preloadBuiltIns: true }),
+    servicePrincipal: { principalType: "service", principalId: "service:orchestrator-service" },
+    createApprovalRequest: async () => ({ approvalRequestId: `approval:${randomUUID()}` }),
+    submitApprovalDecision: async () => ({ state: "approved" }),
+    intentSigning: { keyId: "test-k1", secret: "test-signing-secret" },
+    issueSystemArtifact: async () => ({
+      artifact: {
+        schemaVersion: "1.0",
+        artifactId: `artifact:${randomUUID()}`,
+        intentId: "intent:placeholder",
+        intentVersion: "1.0",
+        intentPayloadHash: "hash",
+        approvalState: "not_required",
+        issuedAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        issuedByService: "approval-service",
+        approvalRecordId: "approval-record:1",
+        policyDecisionId: "decision:1",
+        nonce: `nonce:${randomUUID()}`,
+        trace: {
+          traceId: randomUUID(),
+          correlationId: randomUUID()
+        },
+        signature: {
+          algorithm: "hmac-sha256",
+          keyId: "local-k1",
+          value: "sig"
+        },
+        tokenVersion: "1.0"
+      }
+    }),
+    executeToolContract: async (contract) => {
+      capturedInput = contract.invocation.input as Record<string, unknown>;
+      return {
+        resultArtifact: {
+          status: "completed",
+          result: {
+            eventId: "evt-2",
+            calendarId: "primary",
+            htmlLink: null,
+            status: "confirmed",
+            summary: "Meeting with Rahul",
+            startIso: "2026-05-24T16:00:00+05:30",
+            endIso: "2026-05-24T17:00:00+05:30",
+            attendeeCount: 0,
+            hasAttendees: false,
+            actionId: "calendar.event.create",
+            conflictCheck: null
+          }
+        },
+        toolOutput: {
+          eventId: "evt-2",
+          calendarId: "primary",
+          htmlLink: null,
+          status: "confirmed",
+          summary: "Meeting with Rahul",
+          startIso: "2026-05-24T16:00:00+05:30",
+          endIso: "2026-05-24T17:00:00+05:30",
+          attendeeCount: 0,
+          hasAttendees: false,
+          actionId: "calendar.event.create",
+          conflictCheck: null
+        }
+      };
+    }
+  });
+
+  const run = await runRuntime(runtime, {
+    messageText: "Schedule tomorrow at 4 with Rahul"
+  });
+  assert.equal(run.outcome.status, "completed");
+  assert.equal("attendees" in (capturedInput ?? {}), false);
+  assert.equal(capturedInput?.summary, "Meeting with Rahul");
+});
+
+test("planner request does not expose internal approval tool", async () => {
+  let capturedAvailableTools: Array<{ toolId: string }> = [];
+  class CapturingPlannerProvider extends SequencePlannerProvider {
+    override async invokePlanner(input: { plannerRequest: PlannerRequest; modelRequest: { userInput: string } }) {
+      capturedAvailableTools = input.plannerRequest.availableTools.map((tool) => ({ toolId: tool.toolId }));
+      return super.invokePlanner(input);
+    }
+  }
+
+  const runtime = new GovernedAgentRuntime({
+    policyClient: {
+      evaluate: async () => basePolicyDecision()
+    },
+    memoryClient: {
+      getContextCandidates: async () => ({
+        schemaVersion: "1.0",
+        records: [],
+        trace: {
+          traceId: randomUUID(),
+          correlationId: randomUUID()
+        }
+      })
+    },
+    contextAssembler: {
+      assembleForMessage: async ({ message }: { message: { text: string } }) => buildAssembledContext(message.text)
+    } as never,
+    plannerProvider: new CapturingPlannerProvider([
+      {
+        decision: {
+          decisionType: "final_response",
+          responseText: "No tool needed."
+        }
+      }
+    ]),
+    toolRegistry: new InMemoryToolRegistry({ preloadBuiltIns: true }),
+    servicePrincipal: { principalType: "service", principalId: "service:orchestrator-service" },
+    createApprovalRequest: async () => ({ approvalRequestId: `approval:${randomUUID()}` }),
+    submitApprovalDecision: async () => ({ state: "approved" }),
+    intentSigning: { keyId: "test-k1", secret: "test-signing-secret" },
+    issueSystemArtifact: async () => ({
+      artifact: {
+        schemaVersion: "1.0",
+        artifactId: `artifact:${randomUUID()}`,
+        intentId: "intent:placeholder",
+        intentVersion: "1.0",
+        intentPayloadHash: "hash",
+        approvalState: "not_required",
+        issuedAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        issuedByService: "approval-service",
+        approvalRecordId: "approval-record:1",
+        policyDecisionId: "decision:1",
+        nonce: `nonce:${randomUUID()}`,
+        trace: {
+          traceId: randomUUID(),
+          correlationId: randomUUID()
+        },
+        signature: {
+          algorithm: "hmac-sha256",
+          keyId: "local-k1",
+          value: "sig"
+        },
+        tokenVersion: "1.0"
+      }
+    }),
+    executeToolContract: async () => ({
+      resultArtifact: {
+        status: "completed",
+        result: {}
+      },
+      toolOutput: {}
+    })
+  });
+
+  await runRuntime(runtime, {
+    messageText: "Please remove my event tomorrow"
+  });
+  assert.equal(capturedAvailableTools.some((tool) => tool.toolId === "tool.approval-request"), false);
+});
+
+test("runtime blocks direct planner attempts to invoke approval tool", async () => {
+  const runtime = createRuntime({
+    plannerSequence: [
+      {
+        decision: {
+          decisionType: "action_proposal",
+          proposal: {
+            proposalType: "tool_invocation",
+            proposalId: "proposal:approval-1",
+            toolId: "tool.approval-request",
+            purpose: "Request approval",
+            input: {}
+          }
+        }
+      },
+      {
+        decision: {
+          decisionType: "final_response",
+          responseText: "Recovered after blocked internal tool."
+        }
+      }
+    ]
+  });
+
+  const run = await runRuntime(runtime, {
+    messageText: "Delete my event"
+  });
+  assert.equal(run.outcome.status, "completed");
+  assert.equal(
+    run.observations.some((obs) => obs.summary.includes("Planner attempted internal approval workflow tool")),
+    true
+  );
+});
+
 test("policy deny path halts safely", async () => {
   const runtime = createRuntime({
     plannerSequence: [
@@ -450,6 +806,55 @@ test("approval rejection branch handled safely", async () => {
   });
   assert.equal(run.outcome.status, "halted_denied");
   assert.equal(run.outcome.reasonCode, "APPROVAL_REJECTED");
+});
+
+test("tool execution approval-required failure is converted into awaiting approval", async () => {
+  const requestedApprovals: AgentRunRecord["intents"][number][] = [];
+  const runtime = createRuntime({
+    plannerSequence: [
+      {
+        decision: {
+          decisionType: "action_proposal",
+          proposal: {
+            proposalType: "tool_invocation",
+            proposalId: "proposal:calendar-approval",
+            toolId: "tool.calendar-create-event",
+            purpose: "Create meeting with attendee.",
+            input: {
+              summary: "Meeting",
+              startDateTime: "2026-05-24T16:00:00+05:30",
+              endDateTime: "2026-05-24T17:00:00+05:30",
+              attendees: [{ email: "nishchay.androidverma@gmail.com" }]
+            }
+          }
+        }
+      }
+    ],
+    executeResult: {
+      resultArtifact: {
+        status: "failed",
+        result: {},
+        failure: {
+          code: "CALENDAR_WRITE_APPROVAL_REQUIRED",
+          message: "CALENDAR_CREATE_EVENT_FAILED:202:ACTION_MARKED_APPROVAL_REQUIRED"
+        }
+      }
+    },
+    createApprovalRequest: async (intent) => {
+      requestedApprovals.push(intent);
+      return { approvalRequestId: `approval:${randomUUID()}` };
+    }
+  });
+
+  const run = await runRuntime(runtime, {
+    messageText: "Schedule a meeting tomorrow at 4pm with Nishchay"
+  });
+  assert.equal(run.outcome.status, "awaiting_approval");
+  assert.equal(run.outcome.reasonCode, "APPROVAL_REQUIRED");
+  assert.equal(requestedApprovals.length, 1);
+  assert.equal(requestedApprovals[0]?.approval.required, true);
+  assert.equal(requestedApprovals[0]?.approval.state, "pending");
+  assert.equal(requestedApprovals[0]?.lifecycle, "pending_approval");
 });
 
 test("invalid planner output is rejected safely", async () => {

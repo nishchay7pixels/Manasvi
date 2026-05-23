@@ -131,6 +131,21 @@ export const GOOGLE_SCOPE_CATALOG: GoogleScopeDescriptor[] = [
     impliedCapabilities: ["calendar.read_events"]
   },
   {
+    providerScope: "https://www.googleapis.com/auth/calendar.events",
+    normalizedScope: "google.calendar.events",
+    serviceFamily: "calendar",
+    class: "write",
+    sensitivity: "medium",
+    impliedCapabilities: [
+      "calendar.read_events",
+      "calendar.write_events",
+      "calendar.create_event",
+      "calendar.update_event",
+      "calendar.invite_attendees",
+      "calendar.delete_event"
+    ]
+  },
+  {
     providerScope: "https://www.googleapis.com/auth/calendar",
     normalizedScope: "google.calendar",
     serviceFamily: "calendar",

@@ -914,10 +914,54 @@ const calendarWriteBaseManifest = {
 
 // tool.calendar-create-event
 
-const calendarAttendeeInputSchema = z.object({
-  email: z.string().email(),
-  displayName: z.string().optional()
-});
+const ATTENDEE_EMAIL_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+
+function normalizeCalendarAttendeeInput(
+  value: unknown
+): { email: string; displayName?: string } | undefined {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    const emailMatch = ATTENDEE_EMAIL_PATTERN.exec(trimmed);
+    if (!emailMatch) return undefined;
+    const email = emailMatch[0];
+    const withoutEmail = `${trimmed.slice(0, emailMatch.index)} ${trimmed.slice(emailMatch.index + email.length)}`
+      .replace(/[<>()"'[\],]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return withoutEmail ? { email, displayName: withoutEmail } : { email };
+  }
+
+  if (value && typeof value === "object") {
+    const candidate = value as { email?: unknown; displayName?: unknown; name?: unknown };
+    if (typeof candidate.email !== "string" || candidate.email.trim().length === 0) {
+      return undefined;
+    }
+    const email = candidate.email.trim();
+    const displayName =
+      typeof candidate.displayName === "string" && candidate.displayName.trim().length > 0
+        ? candidate.displayName.trim()
+        : typeof candidate.name === "string" && candidate.name.trim().length > 0
+          ? candidate.name.trim()
+          : undefined;
+    return displayName ? { email, displayName } : { email };
+  }
+
+  return undefined;
+}
+
+const calendarAttendeeInputSchema = z.preprocess(
+  (value) => normalizeCalendarAttendeeInput(value),
+  z.object({
+    email: z.string().email(),
+    displayName: z.string().optional()
+  })
+);
+
+const calendarAttendeesInputSchema = z.preprocess(
+  (value) => (typeof value === "string" || (value && typeof value === "object" && !Array.isArray(value)) ? [value] : value),
+  z.array(calendarAttendeeInputSchema)
+);
 
 const calendarCreateEventInputSchema = z.object({
   calendarId: z.string().default("primary"),
@@ -927,7 +971,7 @@ const calendarCreateEventInputSchema = z.object({
   timeZone: z.string().optional(),
   description: z.string().max(8000).optional(),
   location: z.string().max(500).optional(),
-  attendees: z.array(calendarAttendeeInputSchema).optional(),
+  attendees: calendarAttendeesInputSchema.optional(),
   sendNotifications: z.boolean().optional(),
   approvalState: z.enum(["approved", "not_required"]).optional()
 });
@@ -1033,7 +1077,7 @@ const calendarUpdateEventInputSchema = z.object({
   startDateTime: z.string().optional(),
   endDateTime: z.string().optional(),
   timeZone: z.string().optional(),
-  attendeesToAdd: z.array(calendarAttendeeInputSchema).optional(),
+  attendeesToAdd: calendarAttendeesInputSchema.optional(),
   attendeesToRemove: z.array(z.string().email()).optional(),
   sendNotifications: z.boolean().optional(),
   approvalState: z.enum(["approved", "not_required"]).optional()

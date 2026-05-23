@@ -88,6 +88,52 @@ test("callback success stores encrypted references and connected status", async 
   assert.equal(fetched?.accountId, record.accountId);
 });
 
+test("callback stores scopes actually granted by provider when they differ from requested scopes", async () => {
+  const root = await mkdtemp(join(tmpdir(), "manasvi-g1-"));
+  const registry = new ConnectorRegistry();
+  registry.register(createGoogleConnector());
+  const stateStore = new OAuthStateStore(join(root, "oauth-states.json"));
+  const accountStore = new IntegrationAccountStore(join(root, "accounts.json"));
+  const tokenVault = new EncryptedTokenVault(join(root, "tokens.json"), "test-encryption-secret");
+
+  class GrantedScopeOAuthClient implements OAuthClient {
+    async exchangeCode() {
+      return {
+        accessToken: "access-3",
+        refreshToken: "refresh-3",
+        expiresIn: 3600,
+        tokenType: "Bearer",
+        grantedScopes: ["openid", "email"]
+      };
+    }
+    async refreshToken() {
+      return { accessToken: "access-4", expiresIn: 1200, tokenType: "Bearer" };
+    }
+    async revokeToken() {}
+  }
+
+  const flow = new OAuthFlowService({
+    connectorRegistry: registry,
+    stateStore,
+    accountStore,
+    tokenVault,
+    oauthClient: new GrantedScopeOAuthClient(),
+    providerProfile: GOOGLE_PROVIDER_PROFILE,
+    clientId: "client-id",
+    clientSecret: "client-secret",
+    defaultRedirectUri: "http://localhost:4100/integrations/oauth/google/callback"
+  });
+
+  const started = await flow.startGoogleFlow({
+    scopes: ["openid", "email", "https://www.googleapis.com/auth/calendar"]
+  });
+  const state = new URL(started.authorizeUrl).searchParams.get("state");
+  assert.ok(state);
+
+  const account = await flow.completeGoogleCallback({ state: state!, code: "code-granted" });
+  assert.deepEqual(account.scopesGranted, ["openid", "email"]);
+});
+
 test("callback fails on invalid state", async () => {
   const { flow } = await buildFixture();
   await assert.rejects(() => flow.completeGoogleCallback({ state: "invalid", code: "code" }));

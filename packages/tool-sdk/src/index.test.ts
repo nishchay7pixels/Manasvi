@@ -260,6 +260,28 @@ test("exec tool input validation rejects missing command", () => {
   assert.throws(() => validateToolInput("tool.exec", { args: ["run", "build"] }));
 });
 
+test("calendar create event accepts attendee email strings and normalizes them", () => {
+  const result = validateToolInput("tool.calendar-create-event", {
+    summary: "Meeting",
+    startDateTime: "2026-05-24T16:00:00+05:30",
+    endDateTime: "2026-05-24T17:00:00+05:30",
+    attendees: ["nishchay.androidverma@gmail.com"]
+  });
+  assert.deepEqual(result.attendees, [{ email: "nishchay.androidverma@gmail.com" }]);
+});
+
+test("calendar create event accepts attendee name-plus-email strings and preserves displayName", () => {
+  const result = validateToolInput("tool.calendar-create-event", {
+    summary: "Meeting",
+    startDateTime: "2026-05-24T16:00:00+05:30",
+    endDateTime: "2026-05-24T17:00:00+05:30",
+    attendees: ["Nishchay Verma <nishchay.androidverma@gmail.com>"]
+  });
+  assert.deepEqual(result.attendees, [
+    { email: "nishchay.androidverma@gmail.com", displayName: "Nishchay Verma" }
+  ]);
+});
+
 test("memory-search input validation requires namespace and query", () => {
   assert.throws(() => validateToolInput("tool.memory-search", { query: "deadline" }));
   assert.throws(() => validateToolInput("tool.memory-search", { namespace: "ns" }));

@@ -322,3 +322,65 @@ test("decision audit record emission", async () => {
   assert.equal(result.auditRecord.actionClass, "invoke");
   assert.equal(result.auditRecord.resourceClass, "agent-definition");
 });
+
+test("calendar create write is not misclassified as delete approval", async () => {
+  const policySet = await loadPolicySet();
+  const result = evaluatePolicy(
+    policySet,
+    request({
+      actionClass: "write",
+      resourceClass: "service-endpoint",
+      resourceId: "integration:google:calendar",
+      action: {
+        actionClass: "write",
+        actionId: "integration.google.calendar.event.create",
+        attributes: {}
+      },
+      requestedCapabilities: [
+        {
+          capabilityId: "integration.google.capability.calendar.create_event",
+          scope: {
+            tenantId: "tenant-a",
+            workspaceId: "workspace-a",
+            resourceClass: "service-endpoint"
+          },
+          constraints: {}
+        }
+      ]
+    }),
+    { defaultDecisionTtlSeconds: 300 }
+  );
+  assert.equal(result.response.decision, "ALLOW");
+  assert.notEqual(result.response.matchedRuleId, "require-approval-orchestrator-calendar-delete-event");
+});
+
+test("calendar delete write still requires approval", async () => {
+  const policySet = await loadPolicySet();
+  const result = evaluatePolicy(
+    policySet,
+    request({
+      actionClass: "write",
+      resourceClass: "service-endpoint",
+      resourceId: "integration:google:calendar",
+      action: {
+        actionClass: "write",
+        actionId: "integration.google.calendar.event.delete",
+        attributes: {}
+      },
+      requestedCapabilities: [
+        {
+          capabilityId: "integration.google.capability.calendar.delete_event",
+          scope: {
+            tenantId: "tenant-a",
+            workspaceId: "workspace-a",
+            resourceClass: "service-endpoint"
+          },
+          constraints: {}
+        }
+      ]
+    }),
+    { defaultDecisionTtlSeconds: 300 }
+  );
+  assert.equal(result.response.decision, "REQUIRE_APPROVAL");
+  assert.equal(result.response.matchedRuleId, "require-approval-orchestrator-calendar-delete-event");
+});

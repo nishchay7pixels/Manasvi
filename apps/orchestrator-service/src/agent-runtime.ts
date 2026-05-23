@@ -57,6 +57,7 @@ interface ToolExecutionResponse {
     status: "completed" | "failed" | "timed_out" | "rejected";
     result: Record<string, unknown>;
     error?: { code: string; message: string };
+    failure?: { code: string; message: string };
   };
   toolOutput?: Record<string, unknown>;
 }
@@ -65,6 +66,11 @@ interface ProposalSuspicionAssessment {
   suspicious: boolean;
   riskFlags: string[];
   reasons: string[];
+}
+
+interface ToolExecutionFailureInfo {
+  code?: string;
+  message?: string;
 }
 
 export interface PlannerModelProvider {
@@ -186,6 +192,19 @@ function extractTruncatedJsonObject(input: string): unknown | null {
   }
 }
 
+function extractExecutionFailureInfo(execution: ToolExecutionResponse): ToolExecutionFailureInfo | undefined {
+  const artifact = execution.resultArtifact;
+  if (!artifact) return undefined;
+  if (artifact.error) return artifact.error;
+  if (artifact.failure) return artifact.failure;
+  return undefined;
+}
+
+function isApprovalRequiredExecutionFailure(execution: ToolExecutionResponse): boolean {
+  const code = extractExecutionFailureInfo(execution)?.code;
+  return typeof code === "string" && code.endsWith("APPROVAL_REQUIRED");
+}
+
 export interface GovernedAgentRuntimeDependencies {
   policyClient: PolicyClient;
   memoryClient: Pick<HttpMemoryClient, "getContextCandidates">;
@@ -228,6 +247,68 @@ export class GovernedAgentRuntime {
 
   constructor(private readonly deps: GovernedAgentRuntimeDependencies) {
     this.now = deps.now ?? (() => new Date());
+  }
+
+  private createApprovalEscalationIntent(input: {
+    intent: AgentRunRecord["intents"][number];
+    principalContext: ResolvedPrincipalContext;
+    trace: { traceId: string; correlationId: string; parentTraceId?: string };
+    reasonCode?: string;
+  }): AgentRunRecord["intents"][number] {
+    const expiresAtMs = Date.parse(input.intent.snapshot.expiresAt);
+    const remainingTtlSeconds = Number.isFinite(expiresAtMs)
+      ? Math.max(60, Math.ceil((expiresAtMs - this.now().getTime()) / 1000))
+      : 900;
+    const escalatedReasonCodes = Array.from(
+      new Set([
+        ...input.intent.snapshot.policy.reasonCodes,
+        input.reasonCode ?? "TOOL_RUNTIME_APPROVAL_REQUIRED"
+      ])
+    );
+
+    return buildExecutionIntentFromPolicy({
+      decision: {
+        schemaVersion: "1.0",
+        decisionId: input.intent.snapshot.policy.decisionId,
+        decision: input.intent.snapshot.policy.decision,
+        reasonCodes: escalatedReasonCodes,
+        approvalRequired: true,
+        conditions: [],
+        risk: {
+          score: input.intent.snapshot.risk.score,
+          level: input.intent.snapshot.risk.level,
+          factors: input.intent.snapshot.risk.reasons
+        },
+        policySetVersion: input.intent.snapshot.policy.policySetVersion,
+        policySourceRef: input.intent.snapshot.policy.policySourceRef,
+        ...(input.intent.snapshot.policy.matchedPolicyId
+          ? { matchedPolicyId: input.intent.snapshot.policy.matchedPolicyId }
+          : {}),
+        ...(input.intent.snapshot.policy.matchedRuleId
+          ? { matchedRuleId: input.intent.snapshot.policy.matchedRuleId }
+          : {}),
+        ttlSeconds: remainingTtlSeconds,
+        auditRecordId: input.intent.snapshot.policy.auditRecordId,
+        trace: input.trace
+      },
+      principalContext: input.principalContext,
+      tenantId: input.intent.snapshot.tenantId,
+      workspaceId: input.intent.snapshot.workspaceId,
+      ...(input.intent.snapshot.originSessionId ? { sessionId: input.intent.snapshot.originSessionId } : {}),
+      trace: input.trace,
+      action: {
+        actionId: input.intent.snapshot.action.actionId,
+        actionClass: input.intent.snapshot.action.actionClass,
+        operation: input.intent.snapshot.action.operation,
+        ...(input.intent.snapshot.action.toolRef ? { toolRef: input.intent.snapshot.action.toolRef } : {}),
+        parameters: input.intent.snapshot.action.parameters
+      },
+      target: input.intent.snapshot.target,
+      requiredCapabilities: input.intent.snapshot.requiredCapabilities,
+      ttlSeconds: remainingTtlSeconds,
+      idempotencyKey: `${input.intent.snapshot.idempotencyKey}:approval-required`,
+      signing: this.deps.intentSigning
+    });
   }
 
   async runTurn(input: AgentRuntimeRunInput): Promise<AgentRunRecord> {
@@ -414,6 +495,29 @@ export class GovernedAgentRuntime {
         transition("recovering_from_failure", "tool_unavailable", {
           toolId: decision.proposal.toolId
         });
+        continue;
+      }
+
+      if (toolEntry.manifest.actionClass === "approve") {
+        observations.push(
+          this.createObservation({
+            type: "runtime_failure",
+            summary: "Planner attempted internal approval workflow tool",
+            trustClassification: "CONTROL_TRUSTED",
+            data: {
+              toolId: toolEntry.toolId,
+              reasonCode: "INTERNAL_TOOL_NOT_PLANNER_ACCESSIBLE"
+            },
+            trace: input.trace
+          })
+        );
+        transition("recovering_from_failure", "internal_workflow_tool_blocked", {
+          toolId: toolEntry.toolId
+        });
+        assembledContext = this.injectObservationIntoContext(
+          assembledContext,
+          observations[observations.length - 1]!
+        );
         continue;
       }
 
@@ -669,6 +773,7 @@ export class GovernedAgentRuntime {
         if (execution.toolOutput) {
           validateToolOutput(toolEntry.toolId, execution.toolOutput);
         }
+        const executionFailure = extractExecutionFailureInfo(execution);
           observations.push(
             this.createObservation({
               type: executionStatus === "completed" ? "tool_result" : "execution_result",
@@ -678,17 +783,51 @@ export class GovernedAgentRuntime {
                 toolId: toolEntry.toolId,
               executionStatus,
               output: executionData,
-              ...(execution.resultArtifact?.error ? { error: execution.resultArtifact.error } : {})
+              ...(executionFailure ? { error: executionFailure } : {})
             },
             trace: input.trace
           })
         );
         if (executionStatus !== "completed") {
+          if (isApprovalRequiredExecutionFailure(execution)) {
+            intent = this.createApprovalEscalationIntent({
+              intent,
+              principalContext,
+              trace: input.trace,
+              ...(executionFailure?.code ? { reasonCode: executionFailure.code } : {})
+            });
+            intents.push(intent);
+            transition("awaiting_approval", "approval_required_by_tool_execution", {
+              intentId: intent.intentId,
+              toolId: toolEntry.toolId
+            });
+            const request = await this.deps.createApprovalRequest(intent);
+            observations.push(
+              this.createObservation({
+                type: "approval_outcome",
+                summary: "Approval request created after tool execution required approval",
+                trustClassification: "CONTROL_TRUSTED",
+                data: {
+                  intentId: intent.intentId,
+                  approvalRequestId: request.approvalRequestId,
+                  state: "pending",
+                  toolId: toolEntry.toolId
+                },
+                trace: input.trace
+              })
+            );
+            finalOutcome = {
+              status: "awaiting_approval",
+              reasonCode: "APPROVAL_REQUIRED",
+              responseText: `Action requires approval (request ${request.approvalRequestId}).`
+            };
+            break;
+          }
           transition("completed", "execution_failed_returned", {
             intentId: intent.intentId,
             status: executionStatus
           });
-          const rawError = execution.resultArtifact?.error;
+          const rawError = executionFailure;
           const executionError =
             rawError && typeof rawError === "object" && "message" in rawError
               ? String((rawError as { message?: unknown }).message ?? "unknown execution failure")
@@ -727,6 +866,7 @@ export class GovernedAgentRuntime {
       if (execution.toolOutput) {
         validateToolOutput(toolEntry.toolId, execution.toolOutput);
       }
+      const executionFailure = extractExecutionFailureInfo(execution);
         observations.push(
           this.createObservation({
             type: executionStatus === "completed" ? "tool_result" : "execution_result",
@@ -736,17 +876,51 @@ export class GovernedAgentRuntime {
               toolId: toolEntry.toolId,
             executionStatus,
             output: executionData,
-            ...(execution.resultArtifact?.error ? { error: execution.resultArtifact.error } : {})
+            ...(executionFailure ? { error: executionFailure } : {})
           },
           trace: input.trace
         })
       );
       if (executionStatus !== "completed") {
+        if (isApprovalRequiredExecutionFailure(execution)) {
+          intent = this.createApprovalEscalationIntent({
+            intent,
+            principalContext,
+            trace: input.trace,
+            ...(executionFailure?.code ? { reasonCode: executionFailure.code } : {})
+          });
+          intents.push(intent);
+          transition("awaiting_approval", "approval_required_by_tool_execution", {
+            intentId: intent.intentId,
+            toolId: toolEntry.toolId
+          });
+          const request = await this.deps.createApprovalRequest(intent);
+          observations.push(
+            this.createObservation({
+              type: "approval_outcome",
+              summary: "Approval request created after tool execution required approval",
+              trustClassification: "CONTROL_TRUSTED",
+              data: {
+                intentId: intent.intentId,
+                approvalRequestId: request.approvalRequestId,
+                state: "pending",
+                toolId: toolEntry.toolId
+              },
+              trace: input.trace
+            })
+          );
+          finalOutcome = {
+            status: "awaiting_approval",
+            reasonCode: "APPROVAL_REQUIRED",
+            responseText: `Action requires approval (request ${request.approvalRequestId}).`
+          };
+          break;
+        }
         transition("completed", "execution_failed_returned", {
           intentId: intent.intentId,
           status: executionStatus
         });
-        const rawError = execution.resultArtifact?.error;
+        const rawError = executionFailure;
         const executionError =
           rawError && typeof rawError === "object" && "message" in rawError
             ? String((rawError as { message?: unknown }).message ?? "unknown execution failure")
@@ -891,6 +1065,7 @@ export class GovernedAgentRuntime {
   }): PlannerRequest {
     const availableTools = this.deps.toolRegistry
       .list({ status: "enabled" })
+      .filter((entry) => entry.manifest.actionClass !== "approve")
       .map((entry) => ({
         toolId: entry.toolId,
         version: entry.version,
@@ -1130,6 +1305,51 @@ function normalizeProposalToolInput(input: {
   workspaceId: string;
   actorPrincipalId: string;
 }): Record<string, unknown> {
+  const normalizeCalendarAttendees = (
+    value: unknown
+  ): Array<{ email: string; displayName?: string }> | undefined => {
+    const normalizeOne = (item: unknown): { email: string; displayName?: string } | null => {
+      if (typeof item === "string" && item.trim().length > 0) {
+        const trimmed = item.trim();
+        const emailMatch = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.exec(trimmed);
+        if (!emailMatch) return null;
+        const email = emailMatch[0];
+        const withoutEmail = `${trimmed.slice(0, emailMatch.index)} ${trimmed.slice(emailMatch.index + email.length)}`
+          .replace(/[<>()"'[\],]/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+        return withoutEmail ? { email, displayName: withoutEmail } : { email };
+      }
+      if (item && typeof item === "object") {
+        const candidate = item as { email?: unknown; displayName?: unknown; name?: unknown };
+        if (typeof candidate.email !== "string" || candidate.email.trim().length === 0) {
+          return null;
+        }
+        const email = candidate.email.trim();
+        const displayName =
+          typeof candidate.displayName === "string" && candidate.displayName.trim().length > 0
+            ? candidate.displayName.trim()
+            : typeof candidate.name === "string" && candidate.name.trim().length > 0
+              ? candidate.name.trim()
+              : undefined;
+        return displayName ? { email, displayName } : { email };
+      }
+      return null;
+    };
+
+    if (typeof value === "string" || (value && typeof value === "object" && !Array.isArray(value))) {
+      const normalized = normalizeOne(value);
+      return normalized ? [normalized] : undefined;
+    }
+    if (Array.isArray(value)) {
+      const normalized = value
+        .map((item) => normalizeOne(item))
+        .filter((item): item is { email: string; displayName?: string } => item !== null);
+      return normalized.length > 0 ? normalized : undefined;
+    }
+    return undefined;
+  };
+
   if (
     input.toolId === "tool.gmail-send-message" ||
     input.toolId === "tool.gmail-create-draft" ||
@@ -1167,6 +1387,24 @@ function normalizeProposalToolInput(input: {
       ...(to ? { to } : {}),
       ...(cc ? { cc } : {}),
       ...(bcc ? { bcc } : {})
+    };
+  }
+
+  if (input.toolId === "tool.calendar-create-event" || input.toolId === "tool.calendar-update-event") {
+    const raw = input.input;
+    if (input.toolId === "tool.calendar-create-event") {
+      const attendees = normalizeCalendarAttendees(raw.attendees);
+      const { attendees: _ignoredAttendees, ...rest } = raw;
+      return {
+        ...rest,
+        ...(attendees ? { attendees } : {})
+      };
+    }
+    const attendees = normalizeCalendarAttendees(raw.attendeesToAdd);
+    const { attendeesToAdd: _ignoredAttendeesToAdd, ...rest } = raw;
+    return {
+      ...rest,
+      ...(attendees ? { attendeesToAdd: attendees } : {})
     };
   }
 
