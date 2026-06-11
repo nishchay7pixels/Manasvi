@@ -263,7 +263,9 @@ This request triggers shell command execution, which requires human approval.
 1. Request arrives, policy evaluated → ALLOW (for orchestration)
 
 2. Agent plans: tool.shell-command with input:
-   { command: "rm", args: ["-rf", "/tmp/session-data"], allowedCommands: ["rm"] }
+   { command: "rm", args: ["-rf", "/tmp/session-data"] }
+   (the allowlist is operator-controlled server-side policy, not a tool input;
+    "rm" runs only if the operator added it to EXECUTION_SHELL_ALLOWED_COMMANDS)
 
 3. Tool lookup: tool.shell-command  status: enabled  ✓
 

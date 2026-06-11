@@ -62,7 +62,8 @@ const httpFetchOutputSchema = z.object({
 const shellCommandInputSchema = z.object({
   command: z.string().min(1),
   args: z.array(z.string()).default([]),
-  allowedCommands: z.array(z.string().min(1)).default(["echo", "pwd", "ls", "node"]),
+  // SF-001: `allowedCommands` is intentionally NOT a tool input. The allowlist is
+  // operator-controlled server-side runtime policy (EXECUTION_SHELL_ALLOWED_COMMANDS).
   timeoutMs: z.number().int().positive().max(120000).default(5000)
 });
 const shellCommandOutputSchema = z.object({
@@ -480,9 +481,10 @@ export const BUILTIN_TOOL_SPECS: Record<BuiltInToolId, BuiltInToolSpec> = {
       version: "1.0.0",
       description:
         "Executes bounded shell commands within a no-network sandbox. " +
-        "Only commands explicitly listed in the allowedCommands parameter are permitted. " +
-        "Requires approval by default due to execution risk. " +
-        "Operators must configure policy rules to enable this tool.",
+        "Only commands in the operator-configured server-side allowlist " +
+        "(EXECUTION_SHELL_ALLOWED_COMMANDS) are permitted; the allowlist cannot be " +
+        "set by the caller. Requires approval by default due to execution risk. " +
+        "Operators must configure policy rules and an allowlist to enable this tool.",
       owner: "manasvi-platform",
       provider: "manasvi-core",
       type: "built_in",
@@ -501,12 +503,8 @@ export const BUILTIN_TOOL_SPECS: Record<BuiltInToolId, BuiltInToolSpec> = {
       inputSchema: jsonSchemaObject(
         ["command"],
         {
-          command: prop("The command to execute. Must be in allowedCommands.", "string"),
+          command: prop("The command to execute. Must be in the operator's server-side allowlist.", "string"),
           args: prop("Positional arguments to pass to the command.", "array"),
-          allowedCommands: prop(
-            "Explicit allowlist of permitted commands. Defaults to [echo, pwd, ls, node]. Expand with care.",
-            "array"
-          ),
           timeoutMs: prop("Execution timeout in milliseconds. Maximum 120 000 ms.", "number")
         },
         "Input for the Shell Command tool."
@@ -546,7 +544,8 @@ export const BUILTIN_TOOL_SPECS: Record<BuiltInToolId, BuiltInToolSpec> = {
       },
       trustNotes: [
         "High-risk execution surface. Approval is required by default.",
-        "Command allowlist is enforced by the sandbox runtime.",
+        "Command allowlist is operator-controlled server-side policy, enforced by the sandbox runtime; callers cannot supply it.",
+        "Fails closed: with no configured allowlist the tool is denied.",
         "Network access is blocked in no_network_compute sandbox mode."
       ],
       tags: ["shell", "execute", "privileged", "approval-required"],
@@ -558,8 +557,8 @@ export const BUILTIN_TOOL_SPECS: Record<BuiltInToolId, BuiltInToolSpec> = {
     outputSchema: shellCommandOutputSchema,
     examples: [
       {
-        description: "List files in the current directory",
-        input: { command: "ls", args: ["-la"], allowedCommands: ["ls"] },
+        description: "List files in the current directory (operator allowlist must include 'ls')",
+        input: { command: "ls", args: ["-la"] },
         output: {
           command: "ls",
           args: ["-la"],
@@ -569,8 +568,8 @@ export const BUILTIN_TOOL_SPECS: Record<BuiltInToolId, BuiltInToolSpec> = {
         }
       },
       {
-        description: "Print working directory",
-        input: { command: "pwd", args: [], allowedCommands: ["pwd"] },
+        description: "Print working directory (operator allowlist must include 'pwd')",
+        input: { command: "pwd", args: [] },
         output: {
           command: "pwd",
           args: [],
@@ -580,8 +579,8 @@ export const BUILTIN_TOOL_SPECS: Record<BuiltInToolId, BuiltInToolSpec> = {
         }
       },
       {
-        description: "Command not in allowlist — blocked by sandbox",
-        input: { command: "curl", args: ["https://example.com"], allowedCommands: ["ls", "pwd"] },
+        description: "Command not in the operator allowlist — blocked by sandbox",
+        input: { command: "curl", args: ["https://example.com"] },
         output: {
           command: "curl",
           args: ["https://example.com"],

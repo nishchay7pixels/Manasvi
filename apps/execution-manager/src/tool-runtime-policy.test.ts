@@ -93,6 +93,7 @@ test("tool runtime hints tighten timeout and restrict undeclared secrets", () =>
         allowedSecretRefs: ["secret:should-not-pass"],
         injectedSecretEnvNames: ["MANASVI_SECRET_SECRET_SHOULD_NOT_PASS"]
       },
+      shellCommands: { allowedCommands: [] },
       cleanup: { removeWorkspaceAfterRun: true },
       derivedFrom: {
         actionClass: "access-network",

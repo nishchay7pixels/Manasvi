@@ -308,7 +308,8 @@ async function main(): Promise<void> {
           artifact: incoming.artifact,
           policyDecision: decision,
           sandboxProfileDefault: config.sandboxProfileDefault,
-          egressWhitelistPolicy: config.egressWhitelistPolicy
+          egressWhitelistPolicy: config.egressWhitelistPolicy,
+          shellCommandAllowedCommands: config.shellCommandAllowedCommands
         });
         const runId = `run:${Date.now()}:${Math.random().toString(16).slice(2, 10)}`;
         const executionToken = tokenService.issueToken({
@@ -609,7 +610,8 @@ async function main(): Promise<void> {
           artifact: incoming.contract.artifact,
           policyDecision: decision,
           sandboxProfileDefault: config.sandboxProfileDefault,
-          egressWhitelistPolicy: config.egressWhitelistPolicy
+          egressWhitelistPolicy: config.egressWhitelistPolicy,
+          shellCommandAllowedCommands: config.shellCommandAllowedCommands
         });
         const runtimePolicy = mergeRuntimePolicyWithToolHints({
           baseRuntimePolicy,

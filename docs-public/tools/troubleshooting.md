@@ -17,7 +17,8 @@ This guide covers the most common reasons a tool invocation fails and how to fix
 | `NETWORK_EGRESS_BLOCKED` | Target host not in egress allowlist | Add allowlist entry |
 | `FS_READ_BLOCKED` | File path outside allowed read paths | Check filesystem policy |
 | `FS_WRITE_BLOCKED` | Write outside allowed write paths | Check filesystem policy |
-| `COMMAND_NOT_ALLOWED` | Shell command not in allowedCommands | Add to the allowed list |
+| `COMMAND_NOT_ALLOWED` | Shell command not in the operator's server-side allowlist | Add it to `EXECUTION_SHELL_ALLOWED_COMMANDS` on the execution-manager |
+| `SHELL_ALLOWLIST_NOT_CONFIGURED` | No server-side shell allowlist configured (fail-closed) | Set `EXECUTION_SHELL_ALLOWED_COMMANDS` to enable the tool |
 | `EXECUTION_TIMEOUT` | Tool took longer than allowed | Increase `timeoutMs` or optimize the operation |
 | `QUOTA_EXCEEDED` | CPU or memory limit hit | Check sandbox resource limits |
 | `EXECUTION_TOKEN_INVALID` | Token expired or wrong key | Check `internalAuthVerificationKeys` config |

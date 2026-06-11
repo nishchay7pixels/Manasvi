@@ -1467,10 +1467,20 @@ const handlers = {
         args = parts.slice(1);
       }
     }
-    const allowedCommands = Array.isArray(parameters.allowedCommands)
-      ? parameters.allowedCommands.map(String)
-      : ["echo", "pwd", "ls", "node"];
+    // SF-001: the allowlist is server-side operator policy carried in the
+    // runtime policy. It is NEVER read from tool invocation parameters, which
+    // may be attacker/model controlled. An absent or empty allowlist fails
+    // closed (shell tool denied).
+    const shellPolicy = (payload.runtimePolicy && payload.runtimePolicy.shellCommands) || {};
+    const allowedCommands = Array.isArray(shellPolicy.allowedCommands)
+      ? shellPolicy.allowedCommands.map(String)
+      : [];
     const timeoutMs = Math.max(1, Math.min(120000, Number(parameters.timeoutMs || 5000)));
+    if (allowedCommands.length === 0) {
+      const err = new Error("SHELL_ALLOWLIST_NOT_CONFIGURED");
+      err.code = "SHELL_ALLOWLIST_NOT_CONFIGURED";
+      throw err;
+    }
     if (!allowedCommands.includes(command)) {
       const err = new Error("COMMAND_NOT_ALLOWED:" + command);
       err.code = "COMMAND_NOT_ALLOWED";
@@ -1782,6 +1792,9 @@ export async function runSandboxedExecution(input: SandboxRunInput): Promise<San
     parameters: request.parameters,
     runtimePolicy: {
       network: request.runtimePolicy.network,
+      // SF-001: forward the operator-controlled shell allowlist to the worker.
+      // Defaults to empty (fail-closed) for older runtime policies.
+      shellCommands: request.runtimePolicy.shellCommands ?? { allowedCommands: [] },
       filesystem: {
         ...request.runtimePolicy.filesystem,
         readPaths: [
@@ -1914,7 +1927,13 @@ export async function runSandboxedExecution(input: SandboxRunInput): Promise<San
     pushLog("timeout", { timeoutMs: request.runtimePolicy.timeoutMs });
   } else if (!parsedWorker.ok || exit.code !== 0) {
     const code = parsedWorker.errorCode ?? "EXECUTION_FAILED";
-    if (code === "NETWORK_EGRESS_BLOCKED" || code === "FS_WRITE_BLOCKED" || code === "FS_READ_BLOCKED") {
+    if (
+      code === "NETWORK_EGRESS_BLOCKED" ||
+      code === "FS_WRITE_BLOCKED" ||
+      code === "FS_READ_BLOCKED" ||
+      code === "COMMAND_NOT_ALLOWED" ||
+      code === "SHELL_ALLOWLIST_NOT_CONFIGURED"
+    ) {
       status = "policy_violation";
     } else if (exit.signal === "SIGXCPU") {
       status = "quota_exceeded";

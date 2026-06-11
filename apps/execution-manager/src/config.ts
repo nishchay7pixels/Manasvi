@@ -29,7 +29,10 @@ export const executionConfigSchema = baseServiceConfigSchema.extend({
   egressWhitelistPolicy: egressWhitelistPolicySchema,
   sandboxProfileDefault: z
     .enum(["read_only", "bounded_egress", "mutation_limited", "privileged_reviewed"])
-    .default("read_only")
+    .default("read_only"),
+  // SF-001: operator-controlled server-side shell command allowlist. Empty = shell
+  // tool denied (fail-closed). Never sourced from tool invocation parameters.
+  shellCommandAllowedCommands: z.array(z.string().min(1)).default([])
 });
 
 export type ExecutionManagerConfig = z.infer<typeof executionConfigSchema>;
@@ -138,6 +141,10 @@ export async function loadExecutionManagerConfig(): Promise<ExecutionManagerConf
       secretRefEnvMapJson: env.SECRET_REF_ENV_MAP_JSON ?? "{}",
       auditServiceBaseUrl: env.AUDIT_SERVICE_BASE_URL ?? "http://localhost:4107",
       sandboxProfileDefault: env.SANDBOX_PROFILE_DEFAULT ?? "read_only",
+      shellCommandAllowedCommands: (env.EXECUTION_SHELL_ALLOWED_COMMANDS ?? "")
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0),
       executionControlToken:
         profile === "staging" || profile === "production"
           ? await secrets.require("EXECUTION_CONTROL_TOKEN")

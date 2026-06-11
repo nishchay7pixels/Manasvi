@@ -125,6 +125,7 @@ Override the default port for any service.
 | `APPROVAL_REQUEST_TTL_SECONDS` | How long before a pending approval expires | `3600` |
 | `SANDBOX_ROOT_DIR` | Filesystem root for sandboxed executions | `/tmp/manasvi-runs` |
 | `SANDBOX_MAX_OUTPUT_BYTES` | Maximum tool output size | `65536` |
+| `EXECUTION_SHELL_ALLOWED_COMMANDS` | Server-side allowlist for the shell-command tool (comma-separated). Callers cannot supply this. Empty = shell tool denied (fail-closed). | _(empty)_ |
 
 ---
 
