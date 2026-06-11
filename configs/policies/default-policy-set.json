@@ -174,6 +174,53 @@
           }
         },
         {
+          "ruleId": "require-approval-orchestrator-subagent-spawn",
+          "description": "Subagent spawn runs a child agent turn and must be explicitly approved.",
+          "priority": 710,
+          "effect": "require_approval",
+          "enabled": true,
+          "selectors": {
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": []
+          },
+          "actionClasses": [
+            "execute"
+          ],
+          "resourceClasses": [
+            "agent-definition"
+          ],
+          "resourceIdPatterns": [
+            "agent:subagent"
+          ],
+          "requiredCapabilities": [
+            "agent.spawn"
+          ],
+          "conditions": {
+            "requireTenantMatch": true,
+            "requireWorkspaceMatch": true,
+            "allowSkipApproval": false,
+            "maxRiskLevel": "high"
+          },
+          "metadata": {
+            "highRiskCoverage": true,
+            "tags": [
+              "orchestration",
+              "subagent",
+              "approval"
+            ]
+          }
+        },
+        {
           "ruleId": "require-approval-agent-tool-network",
           "description": "Agent requests to access tool network endpoints require approval.",
           "priority": 720,
