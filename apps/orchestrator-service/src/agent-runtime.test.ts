@@ -1031,7 +1031,7 @@ test("tool execution approval-required failure is converted into awaiting approv
   assert.equal(requestedApprovals[0]?.lifecycle, "pending_approval");
 });
 
-test("invalid planner output is rejected safely", async () => {
+test("invalid planner output degrades gracefully without execution", async () => {
   const runtime = createRuntime({
     plannerSequence: [
       {
@@ -1047,11 +1047,11 @@ test("invalid planner output is rejected safely", async () => {
       maxConsecutiveFailures: 1
     }
   });
-  assert.equal(run.outcome.status, "failed");
-  assert.equal(run.outcome.reasonCode, "MAX_ITERATIONS_REACHED");
+  assert.equal(run.outcome.status, "completed");
+  assert.equal(run.intents.length, 0);
 });
 
-test("iteration limit is enforced", async () => {
+test("iteration limit returns latest safe observation without execution", async () => {
   const runtime = createRuntime({
     plannerSequence: [
       {
@@ -1069,8 +1069,28 @@ test("iteration limit is enforced", async () => {
       maxConsecutiveFailures: 9
     }
   });
+  assert.equal(run.outcome.status, "completed");
+  assert.equal(run.intents.length, 0);
+});
+
+test("planner failures hard-fail before any execution intent", async () => {
+  const runtime = createRuntime({
+    plannerSequence: [
+      {
+        decision: {
+          decisionType: "unknown"
+        }
+      }
+    ]
+  });
+  const run = await runRuntime(runtime, {
+    config: {
+      maxConsecutiveFailures: 1
+    }
+  });
   assert.equal(run.outcome.status, "failed");
-  assert.equal(run.outcome.reasonCode, "MAX_ITERATIONS_REACHED");
+  assert.equal(run.outcome.reasonCode, "MAX_CONSECUTIVE_FAILURES");
+  assert.equal(run.intents.length, 0);
 });
 
 test("final response containing tool-like text does not create execution intent", async () => {
