@@ -18,7 +18,10 @@ export const memoryConfigSchema = baseServiceConfigSchema.extend({
     message: "At least one internal auth verification key is required"
   }),
   memoryEncryptionKey: z.string().min(16),
-  memoryEncryptionKeyRef: z.string().min(1).default("memory-key:local")
+  memoryEncryptionKeyRef: z.string().min(1).default("memory-key:local"),
+  // Durable JSONL persistence for the memory plane. Unset = in-memory only
+  // (data lost on restart). Sensitive-class content stays encrypted-at-rest.
+  persistenceFilePath: z.string().min(1).optional()
 });
 
 export type MemoryServiceConfig = z.infer<typeof memoryConfigSchema>;
@@ -59,7 +62,10 @@ export async function loadMemoryServiceConfig(): Promise<MemoryServiceConfig> {
       memoryEncryptionKey:
         (await secrets.optional("MEMORY_ENCRYPTION_KEY")) ??
         (profile === "local" ? "manasvi-local-memory-encryption-key" : await secrets.require("MEMORY_ENCRYPTION_KEY")),
-      memoryEncryptionKeyRef: env.MEMORY_ENCRYPTION_KEY_REF ?? "memory-key:local"
+      memoryEncryptionKeyRef: env.MEMORY_ENCRYPTION_KEY_REF ?? "memory-key:local",
+      ...(env.MEMORY_PERSISTENCE_FILE && env.MEMORY_PERSISTENCE_FILE.trim().length > 0
+        ? { persistenceFilePath: env.MEMORY_PERSISTENCE_FILE.trim() }
+        : {})
     })
   });
 }
