@@ -16,6 +16,7 @@ export const agentRuntimeStateSchema = z.enum([
   "planning",
   "proposed_response",
   "proposed_action",
+  "awaiting_clarification",
   "awaiting_policy",
   "awaiting_approval",
   "awaiting_execution",
@@ -30,6 +31,7 @@ export type AgentRuntimeState = z.infer<typeof agentRuntimeStateSchema>;
 export const agentObservationTypeSchema = z.enum([
   "policy_decision",
   "approval_outcome",
+  "clarification_event",
   "execution_result",
   "tool_result",
   "runtime_failure"
@@ -109,6 +111,84 @@ export const plannerDecisionSchema = z.discriminatedUnion("decisionType", [
 ]);
 export type PlannerDecision = z.infer<typeof plannerDecisionSchema>;
 
+export const clarificationReasonSchema = z.enum([
+  "missing_required_input",
+  "ambiguous_reference",
+  "ambiguous_recipient",
+  "ambiguous_time",
+  "ambiguous_file",
+  "ambiguous_tool",
+  "insufficient_context",
+  "risk_requires_confirmation",
+  "policy_requires_user_input"
+]);
+export type ClarificationReason = z.infer<typeof clarificationReasonSchema>;
+
+export const clarificationExpectedAnswerSchema = z.object({
+  type: z.enum(["text", "single_choice", "multi_choice", "datetime", "email", "file_reference", "yes_no"]),
+  choices: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        label: z.string().min(1),
+        description: z.string().min(1).optional()
+      })
+    )
+    .optional()
+});
+export type ClarificationExpectedAnswer = z.infer<typeof clarificationExpectedAnswerSchema>;
+
+export const clarificationMissingFieldSchema = z.object({
+  field: z.string().min(1),
+  description: z.string().min(1),
+  required: z.boolean()
+});
+export type ClarificationMissingField = z.infer<typeof clarificationMissingFieldSchema>;
+
+export const clarificationRequiredDecisionSchema = z.object({
+  type: z.literal("clarification_required"),
+  clarificationId: z.string().min(1),
+  originalRequest: z.object({
+    messageId: z.string().min(1).optional(),
+    text: z.string().min(1),
+    sessionId: z.string().min(1),
+    principalId: z.string().min(1).optional()
+  }),
+  reason: clarificationReasonSchema,
+  question: z.string().min(1),
+  expectedAnswer: clarificationExpectedAnswerSchema.optional(),
+  missingFields: z.array(clarificationMissingFieldSchema).optional(),
+  resumePlan: z
+    .object({
+      intentId: z.string().min(1).optional(),
+      capabilityId: z.string().min(1).optional(),
+      toolName: z.string().min(1).optional(),
+      partialInput: z.record(z.unknown()).optional()
+    })
+    .optional(),
+  expiresAt: z.string().datetime({ offset: true }).optional(),
+  audit: z.object({
+    riskLevel: z.enum(["low", "medium", "high", "critical"]),
+    toolExecutionBlocked: z.boolean(),
+    approvalGranted: z.literal(false)
+  })
+});
+export type ClarificationRequiredDecision = z.infer<typeof clarificationRequiredDecisionSchema>;
+
+export const pendingClarificationSchema = z.object({
+  clarificationId: z.string().min(1),
+  sessionId: z.string().min(1),
+  principalId: z.string().min(1).optional(),
+  originalUserMessage: z.string().min(1),
+  decision: clarificationRequiredDecisionSchema,
+  partialPlan: z.record(z.unknown()).optional(),
+  status: z.enum(["pending", "answered", "expired", "cancelled"]),
+  createdAt: z.string().datetime({ offset: true }),
+  expiresAt: z.string().datetime({ offset: true }).optional(),
+  clarificationLoops: z.number().int().nonnegative().default(0)
+});
+export type PendingClarification = z.infer<typeof pendingClarificationSchema>;
+
 export const agentObservationSchema = z.object({
   observationId: z.string().min(1),
   type: agentObservationTypeSchema,
@@ -181,9 +261,10 @@ export const agentLoopConfigSchema = z.object({
 export type AgentLoopConfig = z.infer<typeof agentLoopConfigSchema>;
 
 export const agentRunOutcomeSchema = z.object({
-  status: z.enum(["completed", "awaiting_approval", "halted_denied", "failed"]),
+  status: z.enum(["completed", "awaiting_clarification", "awaiting_approval", "halted_denied", "failed"]),
   responseText: z.string().optional(),
-  reasonCode: z.string().optional()
+  reasonCode: z.string().optional(),
+  clarification: clarificationRequiredDecisionSchema.optional()
 });
 export type AgentRunOutcome = z.infer<typeof agentRunOutcomeSchema>;
 

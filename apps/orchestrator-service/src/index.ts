@@ -33,6 +33,8 @@ import { z } from "zod";
 
 import { loadOrchestratorServiceConfig } from "./config.js";
 import { AdapterBackedPlannerProvider, GovernedAgentRuntime } from "./agent-runtime.js";
+import { InMemoryPendingClarificationStore } from "./clarification.js";
+import { resolveIngressEventSessionId } from "./ingress-event-session.js";
 import { buildExecutionIntentFromPolicy } from "./intent-planner.js";
 import { type HarnessEventResultRecord } from "./model-integration.js";
 import { queryPolicyForOrchestration } from "./policy-integration.js";
@@ -194,6 +196,7 @@ async function main(): Promise<void> {
   });
 
   consumer.subscribe("ingress.external_message.received", async (event, context) => {
+    const ingressSessionId = resolveIngressEventSessionId(event.session);
     const principalContext = resolvedPrincipalContextSchema.parse({
       caller: servicePrincipal,
       actor: event.actor,
@@ -219,7 +222,7 @@ async function main(): Promise<void> {
       tenantId: event.tenantId,
       workspaceId: event.workspaceId,
       trace: event.trace,
-      ...(event.session.sessionId ? { sessionId: event.session.sessionId } : {}),
+      ...(ingressSessionId ? { sessionId: ingressSessionId } : {}),
       riskFlags: event.risk.reasons
     });
     if (decision.decision !== "ALLOW" && decision.decision !== "CONDITIONAL_ALLOW") {
@@ -266,7 +269,7 @@ async function main(): Promise<void> {
           correlationId: event.trace.correlationId,
           ...(event.trace.parentTraceId ? { parentTraceId: event.trace.parentTraceId } : {})
         },
-        ...(event.session.sessionId ? { sessionId: event.session.sessionId } : {}),
+        ...(ingressSessionId ? { sessionId: ingressSessionId } : {}),
         config: {
           maxIterations: config.agentLoopMaxIterations,
           maxConsecutiveFailures: config.agentLoopMaxConsecutiveFailures,
@@ -285,7 +288,7 @@ async function main(): Promise<void> {
         responseText: "I hit an internal runtime dependency error while processing your request.",
         traceId: event.trace.traceId,
         correlationId: event.trace.correlationId,
-        sessionId: event.session.sessionId ?? `session:unknown:${event.eventId}`,
+        sessionId: ingressSessionId ?? `session:unknown:${event.eventId}`,
         contextTraceId: `ctx-trace:error:${event.eventId}`,
         policyDecision: decision.decision,
         policyReasonCodes: decision.reasonCodes,
@@ -368,6 +371,8 @@ async function main(): Promise<void> {
       status:
         run.outcome.status === "completed"
           ? "completed"
+          : run.outcome.status === "awaiting_clarification"
+            ? "awaiting_clarification"
           : run.outcome.status === "awaiting_approval"
             ? "awaiting_approval"
             : "failed",
@@ -649,6 +654,7 @@ async function main(): Promise<void> {
     return body;
   };
   const plannerProvider = new AdapterBackedPlannerProvider(modelAdapter);
+  const pendingClarifications = new InMemoryPendingClarificationStore();
   const agentRuntime = new GovernedAgentRuntime({
     policyClient,
     memoryClient,
@@ -660,6 +666,7 @@ async function main(): Promise<void> {
     submitApprovalDecision,
     issueSystemArtifact,
     executeToolContract,
+    pendingClarifications,
     intentSigning: {
       keyId: config.intentSigningKeyId,
       secret: config.intentSigningSecret
@@ -1058,6 +1065,8 @@ async function main(): Promise<void> {
           res,
           run.outcome.status === "completed"
             ? 200
+            : run.outcome.status === "awaiting_clarification"
+              ? 202
             : run.outcome.status === "awaiting_approval"
               ? 202
               : run.outcome.status === "halted_denied"
@@ -1254,7 +1263,7 @@ async function main(): Promise<void> {
           });
           return true;
         }
-        respondJson(res, result.status === "completed" ? 200 : result.status === "awaiting_approval" ? 202 : 502, {
+        respondJson(res, result.status === "completed" ? 200 : result.status === "awaiting_approval" || result.status === "awaiting_clarification" ? 202 : 502, {
           schemaVersion: CONTRACT_SCHEMA_VERSION,
           result
         });

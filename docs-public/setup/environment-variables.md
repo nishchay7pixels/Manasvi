@@ -134,7 +134,7 @@ Override the default port for any service.
 |----------|-------------|---------|
 | `LOG_LEVEL` | `debug`, `info`, `warn`, `error` | `info` |
 | `HUMAN_LOGS` | Set to `true` for human-readable logs | `false` |
-| `SERVICE_VERSION` | Version string in logs | `0.1.0` |
+| `SERVICE_VERSION` | Version string in logs | `0.2.0` |
 
 ---
 

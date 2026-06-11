@@ -83,7 +83,7 @@ export async function pollForEventResult(input: {
   intervalMs: number;
   fetchFn?: typeof fetch;
 }): Promise<{
-  status: "completed" | "failed" | "awaiting_approval";
+  status: "completed" | "failed" | "awaiting_clarification" | "awaiting_approval";
   result: unknown;
 }> {
   const started = Date.now();
@@ -109,7 +109,14 @@ export async function pollForEventResult(input: {
       return { status: "completed", result: body.result };
     }
     if (response.status === 202) {
-      return { status: "awaiting_approval", result: body.result };
+      const resultStatus =
+        body.result && typeof body.result === "object" && "status" in body.result
+          ? (body.result as { status?: unknown }).status
+          : undefined;
+      return {
+        status: resultStatus === "awaiting_clarification" ? "awaiting_clarification" : "awaiting_approval",
+        result: body.result
+      };
     }
     if (response.status >= 400) {
       return { status: "failed", result: body.result ?? body };

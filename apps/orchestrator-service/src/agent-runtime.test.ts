@@ -15,6 +15,7 @@ import type { ModelAdapter } from "@manasvi/model-adapter";
 import { InMemoryToolRegistry } from "@manasvi/tool-registry";
 
 import { AdapterBackedPlannerProvider, type PlannerModelProvider, GovernedAgentRuntime } from "./agent-runtime.js";
+import { InMemoryPendingClarificationStore } from "./clarification.js";
 
 function basePrincipalContext(): ResolvedPrincipalContext {
   return {
@@ -225,6 +226,7 @@ function createRuntime(options: {
     toolOutput?: Record<string, unknown>;
   };
   createApprovalRequest?: (intent: AgentRunRecord["intents"][number]) => Promise<{ approvalRequestId: string }>;
+  pendingClarifications?: InMemoryPendingClarificationStore;
 }) {
   const policyQueue = [...(options.policyDecisions ?? [basePolicyDecision()])];
   const runtime = new GovernedAgentRuntime({
@@ -290,7 +292,8 @@ function createRuntime(options: {
           query: "manasvi",
           results: [{ title: "Manasvi", url: "https://example.com", snippet: "secure runtime" }]
         }
-      }
+      },
+    ...(options.pendingClarifications ? { pendingClarifications: options.pendingClarifications } : {})
   });
   return runtime;
 }
@@ -806,6 +809,177 @@ test("approval rejection branch handled safely", async () => {
   });
   assert.equal(run.outcome.status, "halted_denied");
   assert.equal(run.outcome.reasonCode, "APPROVAL_REJECTED");
+});
+
+test("missing calendar time triggers structured clarification before execution", async () => {
+  const store = new InMemoryPendingClarificationStore();
+  const runtime = createRuntime({
+    pendingClarifications: store,
+    plannerSequence: [
+      {
+        decision: {
+          decisionType: "action_proposal",
+          proposal: {
+            proposalType: "tool_invocation",
+            proposalId: "proposal:calendar-missing-time",
+            toolId: "tool.calendar-create-event",
+            purpose: "Create meeting without enough time information.",
+            input: {
+              summary: "Meeting tomorrow"
+            }
+          }
+        }
+      }
+    ]
+  });
+
+  const run = await runRuntime(runtime, {
+    messageText: "Create a meeting tomorrow"
+  });
+
+  assert.equal(run.outcome.status, "awaiting_clarification");
+  assert.equal(run.outcome.reasonCode, "CLARIFICATION_REQUIRED");
+  assert.equal(run.outcome.clarification?.type, "clarification_required");
+  assert.equal(run.outcome.clarification?.audit.toolExecutionBlocked, true);
+  assert.equal(run.outcome.clarification?.audit.approvalGranted, false);
+  assert.equal((await store.listPending()).length, 1);
+});
+
+test("planner clarification request is stored as pending clarification", async () => {
+  const store = new InMemoryPendingClarificationStore();
+  const runtime = createRuntime({
+    pendingClarifications: store,
+    plannerSequence: [
+      {
+        decision: {
+          decisionType: "clarification_request",
+          prompt: "What time should I schedule the meeting for tomorrow?"
+        }
+      }
+    ]
+  });
+
+  const run = await runRuntime(runtime, {
+    messageText: "Schedule a meeting tomorrow"
+  });
+
+  assert.equal(run.outcome.status, "awaiting_clarification");
+  assert.equal(run.outcome.responseText, "What time should I schedule the meeting for tomorrow?");
+  const pending = await store.listPending();
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0]?.decision.question, "What time should I schedule the meeting for tomorrow?");
+});
+
+test("clarification answer resumes original task and reruns policy", async () => {
+  const store = new InMemoryPendingClarificationStore();
+  await store.create({
+    clarificationId: "clar:test-resume",
+    sessionId: "session:test",
+    principalId: "user:alice",
+    originalUserMessage: "Schedule a meeting tomorrow",
+    decision: {
+      type: "clarification_required",
+      clarificationId: "clar:test-resume",
+      originalRequest: {
+        text: "Schedule a meeting tomorrow",
+        sessionId: "session:test",
+        principalId: "user:alice"
+      },
+      reason: "ambiguous_time",
+      question: "What time should I schedule the meeting for tomorrow?",
+      expectedAnswer: { type: "datetime" },
+      missingFields: [{ field: "startDateTime", description: "Meeting start time is required.", required: true }],
+      resumePlan: {
+        toolName: "tool.calendar-create-event",
+        partialInput: {
+          summary: "Meeting"
+        }
+      },
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      audit: {
+        riskLevel: "high",
+        toolExecutionBlocked: true,
+        approvalGranted: false
+      }
+    },
+    partialPlan: {
+      toolName: "tool.calendar-create-event",
+      partialInput: {
+        summary: "Meeting"
+      }
+    },
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    clarificationLoops: 0
+  });
+  const policyDecisions = [basePolicyDecision()];
+  const runtime = createRuntime({
+    pendingClarifications: store,
+    policyDecisions,
+    executeResult: {
+      resultArtifact: {
+        status: "completed",
+        result: {
+          eventId: "event:1",
+          calendarId: "primary",
+          htmlLink: null,
+          status: "confirmed",
+          summary: "Meeting",
+          startIso: "2026-05-24T16:00:00+05:30",
+          endIso: "2026-05-24T17:00:00+05:30",
+          attendeeCount: 0,
+          hasAttendees: false,
+          actionId: "calendar.event.create",
+          conflictCheck: null
+        }
+      },
+      toolOutput: {
+        eventId: "event:1",
+        calendarId: "primary",
+        htmlLink: null,
+        status: "confirmed",
+        summary: "Meeting",
+        startIso: "2026-05-24T16:00:00+05:30",
+        endIso: "2026-05-24T17:00:00+05:30",
+        attendeeCount: 0,
+        hasAttendees: false,
+        actionId: "calendar.event.create",
+        conflictCheck: null
+      }
+    },
+    plannerSequence: [
+      {
+        decision: {
+          decisionType: "action_proposal",
+          proposal: {
+            proposalType: "tool_invocation",
+            proposalId: "proposal:calendar-resumed",
+            toolId: "tool.calendar-create-event",
+            purpose: "Create meeting after clarification.",
+            input: {
+              summary: "Meeting",
+              startDateTime: "2026-05-24T16:00:00+05:30",
+              endDateTime: "2026-05-24T17:00:00+05:30"
+            }
+          }
+        }
+      },
+      {
+        decision: {
+          decisionType: "final_response",
+          responseText: "Scheduled."
+        }
+      }
+    ]
+  });
+
+  const run = await runRuntime(runtime, {
+    messageText: "4 PM"
+  });
+
+  assert.equal(run.outcome.status, "completed");
+  assert.equal((await store.getById("clar:test-resume"))?.status, "answered");
+  assert.ok(run.observations.some((observation) => observation.type === "policy_decision"));
+  assert.ok(run.observations.some((observation) => observation.type === "clarification_event"));
 });
 
 test("tool execution approval-required failure is converted into awaiting approval", async () => {

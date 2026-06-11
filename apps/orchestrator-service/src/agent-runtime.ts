@@ -39,6 +39,12 @@ import {
 import { buildExecutionIntentFromPolicy } from "./intent-planner.js";
 import { buildModelInvocationRequest } from "./model-integration.js";
 import { queryPolicyForOrchestration } from "./policy-integration.js";
+import {
+  type PendingClarificationStore,
+  createClarificationDecision,
+  evaluateClarificationPolicy,
+  redactedClarificationAnswer
+} from "./clarification.js";
 
 interface ApprovalRequestResult {
   approvalRequestId: string;
@@ -220,6 +226,7 @@ export interface GovernedAgentRuntimeDependencies {
   }) => Promise<ApprovalDecisionResult>;
   issueSystemArtifact: (intent: AgentRunRecord["intents"][number]) => Promise<SystemArtifactResult>;
   executeToolContract: (contract: ToolExecutionContract, dryRun: boolean) => Promise<ToolExecutionResponse>;
+  pendingClarifications?: PendingClarificationStore;
   intentSigning: {
     keyId: string;
     secret: string;
@@ -311,6 +318,85 @@ export class GovernedAgentRuntime {
     });
   }
 
+  private async createAndStoreClarification(input: {
+    input: AgentRuntimeRunInput;
+    principalContext: ResolvedPrincipalContext;
+    sessionId: string;
+    originalMessage: string;
+    reason: Parameters<typeof createClarificationDecision>[0]["reason"];
+    question: string;
+    expectedAnswer?: Parameters<typeof createClarificationDecision>[0]["expectedAnswer"];
+    missingFields?: Parameters<typeof createClarificationDecision>[0]["missingFields"];
+    resumePlan?: Parameters<typeof createClarificationDecision>[0]["resumePlan"];
+    riskLevel: Parameters<typeof createClarificationDecision>[0]["riskLevel"];
+    trace: { traceId: string; correlationId: string; parentTraceId?: string };
+  }) {
+    const clarification = createClarificationDecision({
+      sessionId: input.sessionId,
+      principalId: input.principalContext.actor.principalId,
+      originalMessage: input.originalMessage,
+      reason: input.reason,
+      question: input.question,
+      ...(input.expectedAnswer ? { expectedAnswer: input.expectedAnswer } : {}),
+      ...(input.missingFields ? { missingFields: input.missingFields } : {}),
+      ...(input.resumePlan ? { resumePlan: input.resumePlan } : {}),
+      riskLevel: input.riskLevel,
+      now: this.now()
+    });
+    await this.deps.pendingClarifications?.create({
+      clarificationId: clarification.clarificationId,
+      sessionId: input.sessionId,
+      principalId: input.principalContext.actor.principalId,
+      originalUserMessage: input.originalMessage,
+      decision: clarification,
+      ...(input.resumePlan ? { partialPlan: input.resumePlan } : {}),
+      expiresAt: clarification.expiresAt,
+      clarificationLoops: 0
+    });
+    return clarification;
+  }
+
+  private async clarificationForInvalidToolInput(input: {
+    input: AgentRuntimeRunInput;
+    principalContext: ResolvedPrincipalContext;
+    sessionId: string;
+    toolEntry: ToolRegistryEntry;
+    normalizedInput: Record<string, unknown>;
+    originalMessage: string;
+    validationMessage: string;
+    trace: { traceId: string; correlationId: string; parentTraceId?: string };
+  }) {
+    const requiredFields = input.toolEntry.manifest.inputSchema.required ?? [];
+    const policyResult = evaluateClarificationPolicy({
+      toolName: input.toolEntry.toolId,
+      input: input.normalizedInput,
+      requiredFields,
+      riskLevel: riskLevelForTool(input.toolEntry),
+      ambiguitySignals: ambiguitySignalsForToolInput(input.toolEntry.toolId, input.normalizedInput, input.validationMessage),
+      fieldDescriptions: fieldDescriptionsFromSchema(input.toolEntry.manifest.inputSchema)
+    });
+    if (!policyResult.shouldAsk || !policyResult.reason || !policyResult.question) {
+      return null;
+    }
+    return this.createAndStoreClarification({
+      input: input.input,
+      principalContext: input.principalContext,
+      sessionId: input.sessionId,
+      originalMessage: input.originalMessage,
+      reason: policyResult.reason,
+      question: policyResult.question,
+      ...(policyResult.expectedAnswer ? { expectedAnswer: policyResult.expectedAnswer } : {}),
+      ...(policyResult.missingFields ? { missingFields: policyResult.missingFields } : {}),
+      resumePlan: {
+        toolName: input.toolEntry.toolId,
+        capabilityId: input.toolEntry.manifest.capabilities[0]?.capabilityId,
+        partialInput: removeMissingValues(input.normalizedInput)
+      },
+      riskLevel: riskLevelForTool(input.toolEntry),
+      trace: input.trace
+    });
+  }
+
   async runTurn(input: AgentRuntimeRunInput): Promise<AgentRunRecord> {
     const principalContext = resolvedPrincipalContextSchema.parse(input.principalContext);
     const config = agentLoopConfigSchema.parse(input.config ?? {});
@@ -350,13 +436,60 @@ export class GovernedAgentRuntime {
       status: "failed",
       reasonCode: "LOOP_DID_NOT_COMPLETE"
     };
+    const pendingClarification = this.deps.pendingClarifications
+      ? await this.deps.pendingClarifications.getPendingForSession({
+          sessionId: assembledContext.session.sessionId,
+          principalId: principalContext.actor.principalId,
+          now: this.now()
+        })
+      : null;
+    let resumeRestriction:
+      | {
+          clarificationId: string;
+          toolName?: string;
+          partialInput?: Record<string, unknown>;
+        }
+      | undefined;
+    let effectiveUserMessage = input.messageText;
+    if (pendingClarification) {
+      resumeRestriction = {
+        clarificationId: pendingClarification.clarificationId,
+        ...(pendingClarification.decision.resumePlan?.toolName
+          ? { toolName: pendingClarification.decision.resumePlan.toolName }
+          : {}),
+        ...(pendingClarification.decision.resumePlan?.partialInput
+          ? { partialInput: pendingClarification.decision.resumePlan.partialInput }
+          : {})
+      };
+      await this.deps.pendingClarifications?.markAnswered(pendingClarification.clarificationId);
+      observations.push(
+        this.createObservation({
+          type: "clarification_event",
+          summary: "Clarification answered",
+          trustClassification: "CONTROL_TRUSTED",
+          data: {
+            event: "clarification.answered",
+            clarificationId: pendingClarification.clarificationId,
+            reason: pendingClarification.decision.reason,
+            answerPreview: redactedClarificationAnswer(input.messageText)
+          },
+          trace: input.trace
+        })
+      );
+      effectiveUserMessage = [
+        `Original request: ${pendingClarification.originalUserMessage}`,
+        `Clarification question: ${pendingClarification.decision.question}`,
+        `User answer: ${input.messageText}`,
+        "Use the answer only to fill the missing information. Re-run policy and approval before execution."
+      ].join("\n");
+    }
 
     while (iterations < config.maxIterations) {
       iterations += 1;
       transition("planning", "planner_invocation", { iteration: iterations });
       const plannerRequest = this.buildPlannerRequest({
         runId,
-        input,
+        input: { ...input, messageText: effectiveUserMessage },
         principalContext,
         assembledContext,
         observations,
@@ -364,7 +497,7 @@ export class GovernedAgentRuntime {
       });
       let plannerResponse: PlannerResponse;
       try {
-        plannerResponse = await this.invokePlanner(plannerRequest, input.messageText, assembledContext);
+        plannerResponse = await this.invokePlanner(plannerRequest, effectiveUserMessage, assembledContext);
       } catch (error) {
         consecutiveFailures += 1;
         const message = error instanceof Error ? error.message : "planner invocation failed";
@@ -419,11 +552,25 @@ export class GovernedAgentRuntime {
       }
 
       if (decision.decisionType === "clarification_request") {
-        transition("proposed_response", "planner_requested_clarification");
-        transition("completed", "clarification_returned");
+        const clarification = await this.createAndStoreClarification({
+          input,
+          principalContext,
+          sessionId: assembledContext.session.sessionId,
+          originalMessage: pendingClarification?.originalUserMessage ?? input.messageText,
+          reason: "insufficient_context",
+          question: decision.prompt,
+          expectedAnswer: { type: "text" },
+          riskLevel: "medium",
+          trace: input.trace
+        });
+        transition("awaiting_clarification", "planner_requested_clarification", {
+          clarificationId: clarification.clarificationId
+        });
         finalOutcome = {
-          status: "completed",
-          responseText: decision.prompt
+          status: "awaiting_clarification",
+          reasonCode: "CLARIFICATION_REQUIRED",
+          responseText: decision.prompt,
+          clarification
         };
         break;
       }
@@ -477,6 +624,32 @@ export class GovernedAgentRuntime {
         continue;
       }
 
+      if (resumeRestriction?.toolName && decision.proposal.toolId !== resumeRestriction.toolName) {
+        observations.push(
+          this.createObservation({
+            type: "clarification_event",
+            summary: "Clarification resume attempted a different tool",
+            trustClassification: "CONTROL_TRUSTED",
+            data: {
+              event: "clarification.resume_blocked",
+              clarificationId: resumeRestriction.clarificationId,
+              expectedTool: resumeRestriction.toolName,
+              proposedTool: decision.proposal.toolId
+            },
+            trace: input.trace
+          })
+        );
+        transition("halted_denied", "clarification_resume_tool_changed", {
+          clarificationId: resumeRestriction.clarificationId
+        });
+        finalOutcome = {
+          status: "halted_denied",
+          reasonCode: "CLARIFICATION_RESUME_TOOL_CHANGED",
+          responseText: "I could not safely resume that request because the follow-up changed the action. Please start a new request."
+        };
+        break;
+      }
+
       const toolEntry = this.deps.toolRegistry.resolve(decision.proposal.toolId, decision.proposal.toolVersion);
       if (!toolEntry || toolEntry.status !== "enabled") {
         observations.push(
@@ -524,7 +697,10 @@ export class GovernedAgentRuntime {
       let validatedInput: Record<string, unknown>;
       const normalizedProposalInput = normalizeProposalToolInput({
         toolId: toolEntry.toolId,
-        input: decision.proposal.input,
+        input: {
+          ...(resumeRestriction?.partialInput ?? {}),
+          ...decision.proposal.input
+        },
         tenantId: input.tenantId,
         workspaceId: input.workspaceId,
         actorPrincipalId: principalContext.actor.principalId
@@ -551,6 +727,29 @@ export class GovernedAgentRuntime {
             trace: input.trace
           })
         );
+        const clarification = await this.clarificationForInvalidToolInput({
+          input,
+          principalContext,
+          sessionId: assembledContext.session.sessionId,
+          toolEntry,
+          normalizedInput: normalizedProposalInput,
+          originalMessage: pendingClarification?.originalUserMessage ?? input.messageText,
+          validationMessage: message,
+          trace: input.trace
+        });
+        if (clarification) {
+          transition("awaiting_clarification", "tool_input_missing_required_fields", {
+            toolId: toolEntry.toolId,
+            clarificationId: clarification.clarificationId
+          });
+          finalOutcome = {
+            status: "awaiting_clarification",
+            reasonCode: "CLARIFICATION_REQUIRED",
+            responseText: clarification.question,
+            clarification
+          };
+          break;
+        }
         if (isRecoverableGmailReplyValidationError || isRecoverableGmailSendValidationError) {
           transition("recovering_from_failure", "tool_input_invalid_recoverable", {
             toolId: toolEntry.toolId
@@ -1296,6 +1495,57 @@ function memoryRecordToContextSource(input: {
       derivedFromSourceRefs: input.record.provenance.derivation.derivedFromSourceRefs
     }
   };
+}
+
+function riskLevelForTool(toolEntry: ToolRegistryEntry): "low" | "medium" | "high" | "critical" {
+  if (toolEntry.manifest.sideEffectClass === "privileged") return "critical";
+  if (toolEntry.manifest.policyBinding.policyActionClass === "destructive-action") return "critical";
+  if (toolEntry.manifest.sideEffectClass === "external_side_effect") return "high";
+  if (toolEntry.manifest.mutability === "mutating" || toolEntry.manifest.runtimeHints.approvalSensitive) return "high";
+  if (toolEntry.manifest.sideEffectClass === "secret_adjacent") return "medium";
+  return "low";
+}
+
+function fieldDescriptionsFromSchema(schema: ToolRegistryEntry["manifest"]["inputSchema"]): Record<string, string> {
+  const descriptions: Record<string, string> = {};
+  const properties = schema.properties ?? {};
+  for (const [field, shape] of Object.entries(properties)) {
+    descriptions[field] = shape.description ?? `${field} is required.`;
+  }
+  return descriptions;
+}
+
+function removeMissingValues(input: Record<string, unknown>): Record<string, unknown> {
+  const output: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (value === undefined || value === null) continue;
+    if (typeof value === "string" && value.trim().length === 0) continue;
+    if (Array.isArray(value) && value.length === 0) continue;
+    output[key] = value;
+  }
+  return output;
+}
+
+function ambiguitySignalsForToolInput(
+  toolId: string,
+  input: Record<string, unknown>,
+  validationMessage: string
+): string[] {
+  const signals: string[] = [];
+  const lower = validationMessage.toLowerCase();
+  if (toolId.includes("calendar") && /startdatetime|enddatetime|timemin|timemax|date|time/.test(lower)) {
+    signals.push("ambiguous_time");
+  }
+  if (toolId.includes("gmail") && /to|recipient/.test(lower)) {
+    signals.push("ambiguous_recipient");
+  }
+  if ((toolId.includes("file") || toolId.includes("drive") || toolId.includes("docs")) && /file|document|path|id/.test(lower)) {
+    signals.push("ambiguous_file");
+  }
+  if (toolId.includes("delete") && !input.eventId && !input.path && !input.fileId) {
+    signals.push("destructive_target");
+  }
+  return signals;
 }
 
 function normalizeProposalToolInput(input: {

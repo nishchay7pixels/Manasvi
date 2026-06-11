@@ -147,7 +147,7 @@ describe("computeManifestHash", () => {
 
   it("produces different hashes for different manifests", () => {
     const m1 = parsePluginManifest(validManifest);
-    const m2 = parsePluginManifest({ ...validManifest, version: "0.2.0" });
+    const m2 = parsePluginManifest({ ...validManifest, version: "0.1.0" });
     assert.notEqual(computeManifestHash(m1), computeManifestHash(m2));
   });
 });

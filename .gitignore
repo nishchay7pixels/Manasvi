@@ -47,3 +47,7 @@ workspace
 docker-compose.prod.yml
 docker/Caddyfile
 docker/Dockerfile.prod
+
+# Contextslice
+.ctxslice
+/ctxslice.md

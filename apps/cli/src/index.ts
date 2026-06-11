@@ -38,6 +38,7 @@ import { runConnect } from "./commands/connect.js";
 import { runConnections } from "./commands/connections.js";
 import { runGovernance } from "./commands/governance.js";
 import { runApprovals } from "./commands/approvals.js";
+import { runClarifications } from "./commands/clarifications.js";
 import {
   runConfigShow,
   runConfigValidate,
@@ -482,6 +483,15 @@ async function main(): Promise<void> {
 
       case "approvals":
         await runApprovals(sub, rest[0], { json });
+        break;
+
+      case "clarifications":
+      case "continue":
+        if (cmd === "continue") {
+          await runClarifications("continue", [sub ?? "", ...rest], { json });
+        } else {
+          await runClarifications(sub, rest, { json });
+        }
         break;
 
       // ── Integrations ─────────────────────────────────────────────────────────
