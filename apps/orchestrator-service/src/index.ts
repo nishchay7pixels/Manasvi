@@ -586,6 +586,9 @@ async function main(): Promise<void> {
           config: {
             maxIterations: config.agentLoopMaxIterations,
             maxConsecutiveFailures: config.agentLoopMaxConsecutiveFailures,
+            maxSubagentDepth: config.agentLoopMaxSubagentDepth,
+            maxSubagentsPerTurn: config.agentLoopMaxSubagentsPerTurn,
+            maxSubagentIterations: config.agentLoopMaxSubagentIterations,
             strictPlannerParsing: config.agentLoopStrictPlannerParsing
           }
         });
@@ -865,6 +868,9 @@ async function main(): Promise<void> {
     sessionId: z.string().min(1).optional(),
     maxIterations: z.number().int().positive().max(20).optional(),
     maxConsecutiveFailures: z.number().int().positive().max(10).optional(),
+    maxSubagentDepth: z.number().int().nonnegative().max(5).optional(),
+    maxSubagentsPerTurn: z.number().int().positive().max(10).optional(),
+    maxSubagentIterations: z.number().int().positive().max(4).optional(),
     strictPlannerParsing: z.boolean().optional(),
     approvalSimulation: z.enum(["pending", "approved", "rejected"]).optional()
   });
@@ -1371,6 +1377,9 @@ async function main(): Promise<void> {
           config: {
             maxIterations: incoming.maxIterations ?? config.agentLoopMaxIterations,
             maxConsecutiveFailures: incoming.maxConsecutiveFailures ?? config.agentLoopMaxConsecutiveFailures,
+            maxSubagentDepth: incoming.maxSubagentDepth ?? config.agentLoopMaxSubagentDepth,
+            maxSubagentsPerTurn: incoming.maxSubagentsPerTurn ?? config.agentLoopMaxSubagentsPerTurn,
+            maxSubagentIterations: incoming.maxSubagentIterations ?? config.agentLoopMaxSubagentIterations,
             strictPlannerParsing: incoming.strictPlannerParsing ?? config.agentLoopStrictPlannerParsing
           },
           approvalSimulation: incoming.approvalSimulation ?? "pending"

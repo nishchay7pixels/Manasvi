@@ -103,6 +103,7 @@ const sidebars: SidebarsConfig = {
         "concepts/approvals",
         "concepts/memory",
         "concepts/sessions",
+        "concepts/subagents",
         "concepts/plugins",
         "concepts/nodes"
       ]

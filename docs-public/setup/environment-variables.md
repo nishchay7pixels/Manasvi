@@ -165,6 +165,9 @@ Override the default port for any service.
 |----------|-------------|---------|
 | `AGENT_LOOP_MAX_ITERATIONS` | Max planning iterations per request | `6` |
 | `AGENT_LOOP_MAX_CONSECUTIVE_FAILURES` | Max consecutive errors before halt | `2` |
+| `AGENT_LOOP_MAX_SUBAGENT_DEPTH` | Maximum child-agent depth for `tool.subagents` | `2` |
+| `AGENT_LOOP_MAX_SUBAGENTS_PER_TURN` | Maximum subagents a parent turn may start | `3` |
+| `AGENT_LOOP_MAX_SUBAGENT_ITERATIONS` | Maximum iterations for each child turn, capped at `4` | `2` |
 | `SESSION_CONTEXT_TOKEN_BUDGET` | Context window limit (tokens) | `2048` |
 | `SESSION_RECENT_MESSAGE_LIMIT` | Recent messages to include in context | `20` |
 
