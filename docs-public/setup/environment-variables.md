@@ -125,6 +125,26 @@ Override the default port for any service.
 | `APPROVAL_REQUEST_TTL_SECONDS` | How long before a pending approval expires | `3600` |
 | `SANDBOX_ROOT_DIR` | Filesystem root for sandboxed executions | `/tmp/manasvi-runs` |
 | `SANDBOX_MAX_OUTPUT_BYTES` | Maximum tool output size | `65536` |
+| `EXECUTION_SHELL_ALLOWED_COMMANDS` | Server-side allowlist for the shell-command tool (comma-separated). Callers cannot supply this. Empty = shell tool denied (fail-closed). | _(empty)_ |
+| `EXECUTION_REPLAY_STORE_DIR` | Directory for durable consumed artifacts, nonces, and idempotency keys in execution-manager. Empty keeps in-memory behavior. | _(empty)_ |
+| `EXECUTION_REPLAY_RETENTION_SECONDS` | Retention window for execution-manager replay records. Keep this longer than approval/intent TTLs. | `3600` |
+| `EXECUTION_SANDBOX_CONTAINERIZED` | Set to `true` only when execution-manager is actually running inside an OS-isolated sandbox backend. Required for tools that declare native isolation needs. | `false` |
+
+---
+
+## Durability and audit
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `MEMORY_PERSISTENCE_FILE` | Optional JSONL persistence file for the memory plane. Sensitive records remain encrypted at rest. | _(empty)_ |
+| `NODE_MANAGER_REPLAY_STORE_DIR` | Directory for durable node-manager dispatch nonce records. Empty keeps in-memory behavior. | _(empty)_ |
+| `NODE_AGENT_REPLAY_STORE_DIR` | Directory for durable node-agent dispatch/artifact replay records. Empty keeps in-memory behavior. | _(empty)_ |
+| `APPROVAL_STATE_FILE` | Optional JSON snapshot store for approval requests, records, artifacts, and resume callback state. Required for approval queue durability across restarts. | _(empty)_ |
+| `APPROVAL_RESUME_CALLBACK_ENABLED` | Enables approval-service to call orchestrator `/agent-runtime/resume` after approve/reject decisions. | `true` |
+| `APPROVAL_RESUME_CALLBACK_INTERVAL_MS` | Retry interval for pending or failed approval resume callbacks. | `5000` |
+| `ORCHESTRATOR_AGENT_RUN_STORE_FILE` | Optional JSONL store for paused agent runs awaiting approval. Required for approval resume across orchestrator restarts. | _(empty)_ |
+| `AUDIT_SERVICE_BASE_URL` | Base URL used by services that forward audit events. | `http://localhost:4107` |
+| `POLICY_AUDIT_FORWARDING_ENABLED` | Set to `false` to stop policy-service from forwarding decisions to audit-service. Keep enabled for governance evidence. | `true` |
 
 ---
 
@@ -134,7 +154,7 @@ Override the default port for any service.
 |----------|-------------|---------|
 | `LOG_LEVEL` | `debug`, `info`, `warn`, `error` | `info` |
 | `HUMAN_LOGS` | Set to `true` for human-readable logs | `false` |
-| `SERVICE_VERSION` | Version string in logs | `0.1.0` |
+| `SERVICE_VERSION` | Version string in logs | `0.2.0` |
 
 ---
 

@@ -6,6 +6,9 @@
   },
   "references": [
     {
+      "path": "../../packages/audit-sdk"
+    },
+    {
       "path": "../../packages/auth"
     },
     {

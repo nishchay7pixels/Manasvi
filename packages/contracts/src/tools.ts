@@ -126,7 +126,11 @@ export const toolRuntimeHintsSchema = z.object({
   filesystemProfile: z.enum(["none", "read_only_inputs", "scratch_write", "privileged_bounded"]).default("none"),
   declaredSecretRefs: z.array(secretReferenceStringSchema).default([]),
   requireExecutorPath: z.boolean().default(true),
-  approvalSensitive: z.boolean().default(false)
+  approvalSensitive: z.boolean().default(false),
+  // SF-003: tools that spawn native processes / load native addons are not
+  // contained by the JS-level sandbox. When true, the execution manager refuses
+  // to run the tool unless it is in an OS-isolated (containerized) environment.
+  requiresNativeIsolation: z.boolean().default(false)
 });
 export type ToolRuntimeHints = z.infer<typeof toolRuntimeHintsSchema>;
 

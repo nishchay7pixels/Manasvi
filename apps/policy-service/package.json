@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@manasvi/auth": "workspace:*",
+    "@manasvi/audit-sdk": "workspace:*",
     "@manasvi/contracts": "workspace:*",
     "@manasvi/service-runtime": "workspace:*",
     "zod": "^3.24.3"

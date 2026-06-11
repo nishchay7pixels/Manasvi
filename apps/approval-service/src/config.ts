@@ -17,7 +17,11 @@ export const approvalServiceConfigSchema = baseServiceConfigSchema.extend({
   approvalSigningSecret: z.string().min(1),
   approvalRequestTtlSeconds: z.number().int().positive().max(86400).default(3600),
   approvedArtifactTtlSeconds: z.number().int().positive().max(86400).default(900),
-  approvalAuditBufferSize: z.number().int().positive().default(1000)
+  approvalAuditBufferSize: z.number().int().positive().default(1000),
+  approvalStateFile: z.string().min(1).optional(),
+  orchestratorBaseUrl: z.string().url().default("http://localhost:4102"),
+  approvalResumeCallbackEnabled: z.boolean().default(true),
+  approvalResumeCallbackIntervalMs: z.number().int().positive().default(5000)
 });
 
 export type ApprovalServiceConfig = z.infer<typeof approvalServiceConfigSchema>;
@@ -78,7 +82,13 @@ export async function loadApprovalServiceConfig(): Promise<ApprovalServiceConfig
         approvalSigningSecret: approvalSigningSecret ?? "",
         approvalRequestTtlSeconds: Number(env.APPROVAL_REQUEST_TTL_SECONDS ?? 3600),
         approvedArtifactTtlSeconds: Number(env.APPROVED_ARTIFACT_TTL_SECONDS ?? 900),
-        approvalAuditBufferSize: Number(env.APPROVAL_AUDIT_BUFFER_SIZE ?? 1000)
+        approvalAuditBufferSize: Number(env.APPROVAL_AUDIT_BUFFER_SIZE ?? 1000),
+        ...(env.APPROVAL_STATE_FILE && env.APPROVAL_STATE_FILE.trim().length > 0
+          ? { approvalStateFile: env.APPROVAL_STATE_FILE.trim() }
+          : {}),
+        orchestratorBaseUrl: env.ORCHESTRATOR_BASE_URL ?? "http://localhost:4102",
+        approvalResumeCallbackEnabled: env.APPROVAL_RESUME_CALLBACK_ENABLED !== "false",
+        approvalResumeCallbackIntervalMs: Number(env.APPROVAL_RESUME_CALLBACK_INTERVAL_MS ?? 5000)
       };
     }
   });

@@ -1,4 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 import {
   createMemoryRecordId,
@@ -51,7 +53,19 @@ export interface MemoryPlaneOptions {
   encryptionKey: string;
   encryptionKeyRef: string;
   ttlByClass: Record<MemoryClass, number | undefined>;
+  /**
+   * Optional JSONL file for durable persistence of memory records and promotion
+   * reviews. When set, the plane survives restarts. Sensitive-class content
+   * remains encrypted-at-rest in the file (same form as in memory). When unset,
+   * the plane is in-memory only (previous behaviour).
+   */
+  persistenceFilePath?: string;
 }
+
+type PersistEntry =
+  | { kind: "record"; op: "put"; id: string; stored: StoredRecord }
+  | { kind: "record"; op: "delete"; id: string }
+  | { kind: "review"; review: MemoryPromotionReview };
 
 function now(): string {
   return new Date().toISOString();
@@ -112,8 +126,69 @@ export class InMemoryTrustClassifiedMemoryPlane {
   private readonly auditEvents: MemoryAuditEvent[] = [];
   private readonly aesKey: Buffer;
 
+  private readonly persistenceFilePath: string | undefined;
+
   constructor(private readonly options: MemoryPlaneOptions) {
     this.aesKey = deriveAesKey(options.encryptionKey);
+    this.persistenceFilePath = options.persistenceFilePath ?? undefined;
+  }
+
+  /**
+   * Load persisted records and reviews from disk and reconstruct in-memory
+   * state, then compact the log. Must be awaited at startup before serving
+   * requests. No-op when persistence is disabled or the file does not exist.
+   */
+  async load(): Promise<void> {
+    if (!this.persistenceFilePath) {
+      return;
+    }
+    let raw: string;
+    try {
+      raw = readFileSync(this.persistenceFilePath, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        return; // first run
+      }
+      throw error;
+    }
+    for (const line of raw.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      let entry: PersistEntry;
+      try {
+        entry = JSON.parse(trimmed) as PersistEntry;
+      } catch {
+        continue; // tolerate torn final line from a crash mid-append
+      }
+      if (entry.kind === "record" && entry.op === "put") {
+        this.byId.set(entry.id, entry.stored);
+      } else if (entry.kind === "record" && entry.op === "delete") {
+        this.byId.delete(entry.id);
+      } else if (entry.kind === "review") {
+        this.reviews.set(entry.review.reviewId, entry.review);
+      }
+    }
+    this.compact();
+  }
+
+  private persist(entry: PersistEntry): void {
+    if (!this.persistenceFilePath) return;
+    mkdirSync(dirname(this.persistenceFilePath), { recursive: true });
+    appendFileSync(this.persistenceFilePath, JSON.stringify(entry) + "\n", "utf8");
+  }
+
+  /** Rewrite the log as the minimal set of put/review entries for current state. */
+  private compact(): void {
+    if (!this.persistenceFilePath) return;
+    const lines: string[] = [];
+    for (const [id, stored] of this.byId) {
+      lines.push(JSON.stringify({ kind: "record", op: "put", id, stored } satisfies PersistEntry));
+    }
+    for (const review of this.reviews.values()) {
+      lines.push(JSON.stringify({ kind: "review", review } satisfies PersistEntry));
+    }
+    mkdirSync(dirname(this.persistenceFilePath), { recursive: true });
+    writeFileSync(this.persistenceFilePath, lines.length > 0 ? lines.join("\n") + "\n" : "", "utf8");
   }
 
   private encryptContent(content: MemoryRecord["content"]): {
@@ -262,6 +337,7 @@ export class InMemoryTrustClassifiedMemoryPlane {
         continue;
       }
       this.byId.delete(recordId);
+      this.persist({ kind: "record", op: "delete", id: recordId });
       deletedRecordIds.push(recordId);
     }
     return { deletedRecordIds };
@@ -338,6 +414,7 @@ export class InMemoryTrustClassifiedMemoryPlane {
       };
     }
     this.byId.set(baseRecord.recordId, stored);
+    this.persist({ kind: "record", op: "put", id: baseRecord.recordId, stored });
     this.recordAudit(
       this.buildAuditEvent({
         eventType: "memory.created",
@@ -471,6 +548,7 @@ export class InMemoryTrustClassifiedMemoryPlane {
       trace: input.request.trace
     });
     this.reviews.set(review.reviewId, review);
+    this.persist({ kind: "review", review });
     sourceStored.record = memoryRecordSchema.parse({
       ...sourceStored.record,
       promotion: {
@@ -479,6 +557,7 @@ export class InMemoryTrustClassifiedMemoryPlane {
       },
       updatedAt: now()
     });
+    this.persist({ kind: "record", op: "put", id: sourceStored.record.recordId, stored: sourceStored });
     this.recordAudit(
       this.buildAuditEvent({
         eventType: "memory.promotion_candidate_created",
@@ -528,6 +607,7 @@ export class InMemoryTrustClassifiedMemoryPlane {
       decisionReason: parsed.decisionReason
     });
     this.reviews.set(reviewed.reviewId, reviewed);
+    this.persist({ kind: "review", review: reviewed });
     if (reviewed.status === "rejected") {
       sourceStored.record = memoryRecordSchema.parse({
         ...sourceStored.record,
@@ -538,6 +618,7 @@ export class InMemoryTrustClassifiedMemoryPlane {
         },
         updatedAt: now()
       });
+      this.persist({ kind: "record", op: "put", id: sourceStored.record.recordId, stored: sourceStored });
       this.recordAudit(
         this.buildAuditEvent({
           eventType: "memory.promotion_rejected",
@@ -603,6 +684,7 @@ export class InMemoryTrustClassifiedMemoryPlane {
       },
       updatedAt: now()
     });
+    this.persist({ kind: "record", op: "put", id: sourceStored.record.recordId, stored: sourceStored });
     this.recordAudit(
       this.buildAuditEvent({
         eventType: "memory.promotion_approved",

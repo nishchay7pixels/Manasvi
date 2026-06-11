@@ -16,6 +16,7 @@
   "dependencies": {
     "@manasvi/auth": "workspace:*",
     "@manasvi/contracts": "workspace:*",
+    "@manasvi/durable-store": "workspace:*",
     "@manasvi/executor-sdk": "workspace:*",
     "@manasvi/sandbox-runtime": "workspace:*",
     "@manasvi/service-runtime": "workspace:*",

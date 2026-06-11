@@ -50,6 +50,9 @@ function baseRuntimePolicy(overrides?: Partial<RuntimePolicy>): RuntimePolicy {
       allowedSecretRefs: [],
       injectedSecretEnvNames: []
     },
+    shellCommands: {
+      allowedCommands: []
+    },
     cleanup: {
       removeWorkspaceAfterRun: true
     },
@@ -275,4 +278,72 @@ test("workspace cleanup removes per-run directory", async () => {
   });
   assert.equal(result.artifact.status, "completed");
   await assert.rejects(async () => access(join(root, runId)));
+});
+
+// SF-001 regression: the shell allowlist is server-side runtime policy only.
+
+test("shell-command fails closed when no server-side allowlist is configured", async () => {
+  const tokenService = createTokenService();
+  const request = buildRequest({
+    runId: `run:${randomUUID()}`,
+    intentId: `intent:${randomUUID()}`,
+    toolRef: "tool:shell-command",
+    // Caller tries to self-authorize via parameters — must be ignored.
+    parameters: { command: "echo", args: ["pwned"], allowedCommands: ["echo"] },
+    runtimePolicy: baseRuntimePolicy({ shellCommands: { allowedCommands: [] } }),
+    tokenService
+  });
+
+  const result = await runSandboxedExecution({
+    request,
+    tokenService,
+    decisionAuditRecordId: "audit:test"
+  });
+
+  assert.equal(result.artifact.status, "policy_violation");
+  assert.match(result.artifact.failure?.message ?? "", /SHELL_ALLOWLIST_NOT_CONFIGURED/);
+});
+
+test("shell-command ignores caller-supplied allowedCommands (SF-001)", async () => {
+  const tokenService = createTokenService();
+  const request = buildRequest({
+    runId: `run:${randomUUID()}`,
+    intentId: `intent:${randomUUID()}`,
+    toolRef: "tool:shell-command",
+    // Server allowlist permits only "echo"; caller tries to add "node".
+    parameters: { command: "node", args: ["-e", "process.exit(0)"], allowedCommands: ["node"] },
+    runtimePolicy: baseRuntimePolicy({ shellCommands: { allowedCommands: ["echo"] } }),
+    tokenService
+  });
+
+  const result = await runSandboxedExecution({
+    request,
+    tokenService,
+    decisionAuditRecordId: "audit:test"
+  });
+
+  assert.equal(result.artifact.status, "policy_violation");
+  assert.match(result.artifact.failure?.message ?? "", /COMMAND_NOT_ALLOWED/);
+});
+
+test("shell-command runs a command on the server-side allowlist", async () => {
+  const tokenService = createTokenService();
+  const request = buildRequest({
+    runId: `run:${randomUUID()}`,
+    intentId: `intent:${randomUUID()}`,
+    toolRef: "tool:shell-command",
+    parameters: { command: "echo", args: ["hello-allowlist"] },
+    runtimePolicy: baseRuntimePolicy({ shellCommands: { allowedCommands: ["echo"] } }),
+    tokenService
+  });
+
+  const result = await runSandboxedExecution({
+    request,
+    tokenService,
+    decisionAuditRecordId: "audit:test"
+  });
+
+  assert.equal(result.artifact.status, "completed");
+  assert.equal(result.artifact.result.exitCode, 0);
+  assert.match(String(result.artifact.result.stdout ?? ""), /hello-allowlist/);
 });

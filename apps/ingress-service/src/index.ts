@@ -106,9 +106,11 @@ async function main(): Promise<void> {
     eventId: string;
     traceId: string;
     correlationId: string;
+    timeoutMs?: number;
   }): Promise<unknown | null> {
     const started = Date.now();
-    while (Date.now() - started < config.replyPollTimeoutMs) {
+    const timeout = input.timeoutMs ?? config.replyPollTimeoutMs;
+    while (Date.now() - started < timeout) {
       let response: Response;
       try {
         const authToken = issueOrchestrationReadToken();
@@ -271,6 +273,44 @@ async function main(): Promise<void> {
     if (!parsed.success) return false;
     const status = parsed.data.status ?? parsed.data.outcome?.status;
     return status === "awaiting_approval";
+  }
+
+  function isAwaitingClarificationResult(input: unknown): boolean {
+    const parsed = z
+      .object({
+        status: z.string().optional(),
+        outcome: z.object({ status: z.string().optional() }).optional()
+      })
+      .safeParse(input);
+    if (!parsed.success) return false;
+    const status = parsed.data.status ?? parsed.data.outcome?.status;
+    return status === "awaiting_clarification";
+  }
+
+  const pendingApprovalByChatId = new Map<string, boolean>();
+  let approvalAckIdx = 0;
+  let denialAckIdx = 0;
+
+  function detectApprovalResponse(text: string): "approved" | "rejected" | null {
+    const t = text.trim().toLowerCase();
+    if (/^(yes|y|approve|approved|ok|okay|confirm)$/.test(t)) return "approved";
+    if (/^(no|n|deny|denied|reject|rejected|cancel)$/.test(t)) return "rejected";
+    return null;
+  }
+
+  const APPROVAL_ACK_PHRASES = ["thanks! on it", "got it, on it", "sure, working on it"] as const;
+  const DENIAL_ACK_PHRASES = ["okie, won't do that!", "got it, won't!", "alright, skipping that"] as const;
+
+  function pickApprovalAck(): string {
+    const msg = APPROVAL_ACK_PHRASES[approvalAckIdx % APPROVAL_ACK_PHRASES.length]!;
+    approvalAckIdx++;
+    return msg;
+  }
+
+  function pickDenialAck(): string {
+    const msg = DENIAL_ACK_PHRASES[denialAckIdx % DENIAL_ACK_PHRASES.length]!;
+    denialAckIdx++;
+    return msg;
   }
 
   async function sendSlackMessage(input: {
@@ -441,7 +481,24 @@ async function main(): Promise<void> {
         }
 
         let pollingAckEventId: string | null = null;
+        const isCallbackUpdate = Boolean(
+          (normalized.metadata as { telegram?: { callbackQueryId?: unknown } } | undefined)?.telegram?.callbackQueryId
+        );
         try {
+          const chatId = normalized.replyTarget?.chatId ?? null;
+          const approvalResponse = chatId && pendingApprovalByChatId.has(chatId)
+            ? detectApprovalResponse(normalized.text)
+            : null;
+          const isApprovalAck = approvalResponse !== null;
+          if (isApprovalAck && chatId) {
+            pendingApprovalByChatId.delete(chatId);
+            try {
+              await sendTelegramMessage({
+                chatId,
+                text: approvalResponse === "approved" ? pickApprovalAck() : pickDenialAck()
+              });
+            } catch { /* best effort — don't block main flow */ }
+          }
           const event = await publishNormalizedInboundEvent({
             normalized,
             trace: {
@@ -467,10 +524,7 @@ async function main(): Promise<void> {
             })
           );
 
-          const isCallbackUpdate = Boolean(
-            (normalized.metadata as { telegram?: { callbackQueryId?: unknown } } | undefined)?.telegram?.callbackQueryId
-          );
-          if (!isCallbackUpdate) {
+          if (!isCallbackUpdate && !isApprovalAck) {
             ackManager.startRequest({
               requestId: event.eventId,
               sessionId: normalized.session?.conversationId ?? normalized.channel.principalId,
@@ -485,17 +539,22 @@ async function main(): Promise<void> {
             pollingAckEventId = event.eventId;
           }
 
+          const isLikelyApprovalResponse = isApprovalAck || detectApprovalResponse(normalized.text) !== null;
           const orchestratorResult = await pollForOrchestratorResult({
             eventId: event.eventId,
             traceId: pollingTrace.traceId,
-            correlationId: pollingTrace.correlationId
+            correlationId: pollingTrace.correlationId,
+            ...(isLikelyApprovalResponse ? { timeoutMs: 60000 } : {})
           });
 
-          if (!isCallbackUpdate) {
+          if (!isCallbackUpdate && !isApprovalAck) {
             ackManager.finalizeRequest(event.eventId);
           }
           pollingAckEventId = null;
 
+          if (orchestratorResult && isAwaitingApprovalResult(orchestratorResult) && chatId) {
+            pendingApprovalByChatId.set(chatId, true);
+          }
           if (!orchestratorResult && isCallbackUpdate) {
             return;
           }
@@ -856,6 +915,20 @@ async function main(): Promise<void> {
           });
           return true;
         }
+        const webhookChatId = parsed.normalized.replyTarget?.chatId ?? null;
+        const webhookApprovalResponse = webhookChatId && pendingApprovalByChatId.has(webhookChatId)
+          ? detectApprovalResponse(parsed.normalized.text)
+          : null;
+        const isWebhookApprovalAck = webhookApprovalResponse !== null;
+        if (isWebhookApprovalAck && webhookChatId) {
+          pendingApprovalByChatId.delete(webhookChatId);
+          try {
+            await sendTelegramMessage({
+              chatId: webhookChatId,
+              text: webhookApprovalResponse === "approved" ? pickApprovalAck() : pickDenialAck()
+            });
+          } catch { /* best effort */ }
+        }
         const event = await publishNormalizedInboundEvent({
           normalized: parsed.normalized,
           trace
@@ -864,23 +937,32 @@ async function main(): Promise<void> {
         if (callbackQueryId) {
           await answerTelegramCallbackQuery({ callbackQueryId });
         }
-        ackManager.startRequest({
-          requestId: event.eventId,
-          sessionId: parsed.normalized.session?.conversationId ?? parsed.normalized.channel.principalId,
-          channelType: "telegram",
-          workflowType: detectWorkflowType(parsed.normalized.text),
-          sendFn: async (text) => {
-            if (parsed.normalized.replyTarget?.chatId) {
-              await sendTelegramMessage({ chatId: parsed.normalized.replyTarget.chatId, text });
+        if (!isWebhookApprovalAck) {
+          ackManager.startRequest({
+            requestId: event.eventId,
+            sessionId: parsed.normalized.session?.conversationId ?? parsed.normalized.channel.principalId,
+            channelType: "telegram",
+            workflowType: detectWorkflowType(parsed.normalized.text),
+            sendFn: async (text) => {
+              if (parsed.normalized.replyTarget?.chatId) {
+                await sendTelegramMessage({ chatId: parsed.normalized.replyTarget.chatId, text });
+              }
             }
-          }
-        });
+          });
+        }
+        const isWebhookLikelyApprovalResponse = isWebhookApprovalAck || detectApprovalResponse(parsed.normalized.text) !== null;
         const orchestratorResult = await pollForOrchestratorResult({
           eventId: event.eventId,
           traceId: trace.traceId,
-          correlationId: trace.correlationId
+          correlationId: trace.correlationId,
+          ...(isWebhookLikelyApprovalResponse ? { timeoutMs: 60000 } : {})
         });
-        ackManager.finalizeRequest(event.eventId);
+        if (!isWebhookApprovalAck) {
+          ackManager.finalizeRequest(event.eventId);
+        }
+        if (orchestratorResult && isAwaitingApprovalResult(orchestratorResult) && webhookChatId) {
+          pendingApprovalByChatId.set(webhookChatId, true);
+        }
         const replyText = orchestratorResult
           ? extractResponseTextFromOrchestratorResult(orchestratorResult)
           : "I received your message, but I could not produce a response in time.";

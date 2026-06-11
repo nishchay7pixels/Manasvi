@@ -5,8 +5,10 @@ import {
   policyEvaluationResponseSchema
 } from "@manasvi/contracts";
 import { readJsonBody, respondJson, startHttpService } from "@manasvi/service-runtime";
+import { AuditClient } from "@manasvi/audit-sdk";
 
 import { loadPolicyServiceConfig } from "./config.js";
+import { buildPolicyDecisionAuditInput } from "./audit-forwarding.js";
 import { evaluatePolicy } from "./policy-engine.js";
 import {
   loadPolicySetRegistry,
@@ -46,6 +48,16 @@ async function main(): Promise<void> {
   });
   const loadedPolicy = policyRegistry.defaultPolicySet;
   const decisionAuditBuffer: unknown[] = [];
+
+  // SF-007: forward policy decisions to the append-only audit service. The
+  // in-memory buffer above is retained only as a fast-access cache; the audit
+  // service is the durable, tamper-evident source of truth. Fire-and-forget.
+  const auditClient = config.auditForwardingEnabled
+    ? new AuditClient({
+        auditServiceUrl: config.auditServiceBaseUrl,
+        serviceName: "policy-service"
+      })
+    : undefined;
 
   await startHttpService({
     config,
@@ -109,6 +121,15 @@ async function main(): Promise<void> {
         if (decisionAuditBuffer.length > config.decisionAuditBufferSize) {
           decisionAuditBuffer.pop();
         }
+        // SF-007: forward to the durable audit stream (fire-and-forget).
+        auditClient?.emit(
+          buildPolicyDecisionAuditInput({
+            request,
+            response,
+            scopeKey: scoped.scopeKey,
+            trace
+          })
+        );
         logger.info("Policy decision emitted", {
           decisionId: response.decisionId,
           decision: response.decision,

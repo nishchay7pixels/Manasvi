@@ -3,6 +3,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import {
   type ActionClass,
   createExecutionIntent,
+  type ExecutionIntent,
   type PolicyEvaluationResponse,
   type PolicyResourceReference,
   type ResolvedPrincipalContext
@@ -30,7 +31,7 @@ export function buildExecutionIntentFromPolicy(input: {
     keyId: string;
     secret: string;
   };
-}) {
+}): ExecutionIntent {
   const expiresAt = new Date(Date.now() + input.ttlSeconds * 1000).toISOString();
   const unsignedIntent = createExecutionIntent({
     snapshot: {

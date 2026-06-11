@@ -18,6 +18,12 @@ export interface DeriveRuntimePolicyInput {
   policyDecision: PolicyEvaluationResponse;
   sandboxProfileDefault: SandboxProfileDefault;
   egressWhitelistPolicy: EgressWhitelistPolicy;
+  /**
+   * SF-001: operator-configured shell command allowlist. Empty means the
+   * shell-command tool is denied at runtime (fail-closed). Never sourced from
+   * tool invocation parameters.
+   */
+  shellCommandAllowedCommands?: string[];
 }
 
 function resolveSandboxMode(input: DeriveRuntimePolicyInput): SandboxMode {
@@ -159,6 +165,9 @@ export function deriveRuntimePolicy(input: DeriveRuntimePolicyInput): RuntimePol
       injectedSecretEnvNames: secretRefs.map(
         (ref) => `MANASVI_SECRET_${ref.replace(/[^A-Za-z0-9_]/g, "_").toUpperCase()}`
       )
+    },
+    shellCommands: {
+      allowedCommands: input.shellCommandAllowedCommands ?? []
     },
     cleanup: {
       removeWorkspaceAfterRun: true

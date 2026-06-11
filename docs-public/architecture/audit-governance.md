@@ -23,6 +23,8 @@ Every policy evaluation is recorded:
 - All reason codes
 - The timestamp and policy version
 
+Current implementation note: Track A wired policy-service decisions into the audit service. The policy service still keeps its own small in-memory decision buffer for fast inspection, but the audit service is the governance record path.
+
 ### Approval events
 
 Every approval request, approval, and rejection is recorded:

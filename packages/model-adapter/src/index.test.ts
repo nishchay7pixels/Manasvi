@@ -210,6 +210,54 @@ test("openai-compatible prompt masks internal control context and discourages go
   assert.doesNotMatch(userMessage.content, /policy-decision:ALLOW:ALLOW_BY_POLICY/);
 });
 
+test("openai-compatible prompt includes runtime date context for relative calendar reasoning", async () => {
+  let capturedBody: unknown;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    capturedBody = init?.body ? JSON.parse(String(init.body)) : undefined;
+    return new Response(
+      JSON.stringify({
+        model: "llama3.1:8b",
+        choices: [{ message: { content: "{\"decisionType\":\"clarification_request\",\"prompt\":\"What time should I schedule it tomorrow?\"}" } }]
+      }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const adapter = createModelAdapter({
+      mode: "ollama",
+      model: "llama3.1:8b",
+      timeoutMs: 5_000,
+      openAiBaseUrl: "https://api.openai.com/v1",
+      ollamaBaseUrl: "http://localhost:11434/v1",
+      anthropicBaseUrl: "https://api.anthropic.com",
+      deepseekBaseUrl: "https://api.deepseek.com"
+    });
+    await adapter.invoke({
+      requestId: "req-3",
+      messageId: "msg-3",
+      sessionId: "session:test",
+      traceId: "8e87ef86-652f-49d0-b373-8eff8f49c1b8",
+      correlationId: "f3290b81-1cf8-43a5-a0d0-2dece2d23d3c",
+      userInput: "Schedule a meeting tomorrow",
+      contextChunks: [sampleChunk]
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  const messages = (capturedBody as { messages?: Array<{ role: string; content: string }> } | undefined)?.messages ?? [];
+  const systemMessage = messages.find((message) => message.role === "system");
+  const userMessage = messages.find((message) => message.role === "user");
+  assert.ok(systemMessage);
+  assert.match(systemMessage.content, /A person's name alone is not enough to make them a calendar attendee/);
+  assert.match(systemMessage.content, /Only populate calendar attendees when an email address is present/);
+  assert.ok(userMessage);
+  assert.match(userMessage.content, /Runtime date\/time context:/);
+  assert.match(userMessage.content, /Runtime timezone:/);
+});
+
 test("claude mapping sends anthropic messages payload and parses text output", async () => {
   let capturedBody: unknown;
   let capturedHeaders: HeadersInit | undefined;

@@ -15,6 +15,9 @@
       "path": "../../packages/event-bus"
     },
     {
+      "path": "../../packages/executor-sdk"
+    },
+    {
       "path": "../../packages/model-adapter"
     },
     {

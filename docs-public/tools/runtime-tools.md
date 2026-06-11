@@ -2,6 +2,8 @@
 
 Manasvi provides four governed runtime execution tools: `exec`, `process`, `code-execution`, and `bash`. All share the same governance contract: every invocation goes through **policy → intent signing → approval → sandbox → audit**.
 
+Production status: native-process execution is intentionally gated. Tools that spawn native processes require operator configuration (`EXECUTION_SHELL_ALLOWED_COMMANDS`) and, for native-isolation-required tools, an execution manager running with real OS isolation (`EXECUTION_SANDBOX_CONTAINERIZED=true`). Leave these unset to fail closed.
+
 ---
 
 ## exec — `tool.exec`
@@ -27,6 +29,7 @@ All output is `EXTERNAL_UNTRUSTED`.
 ### Safety notes
 - No network egress (`no_network_compute` sandbox)
 - Approval required per invocation
+- Command availability is controlled by server-side runtime policy, not caller input
 - Output must not be promoted to control-trusted status
 
 ---
@@ -98,6 +101,8 @@ They are **not** included in read-only sets or the Controlled Write Set. Enable 
 ```
 
 All runtime tools require `must_require` approval policy. Configure the approval service and TTL before enabling.
+
+For shell/native execution, also configure the server-side allowlist and confirm the sandbox isolation level. JavaScript-level sandboxing is not sufficient for untrusted native code.
 
 ---
 

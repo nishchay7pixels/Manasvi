@@ -61,8 +61,11 @@ async function main(): Promise<void> {
       ORG_SHARED_TRUSTED: undefined,
       UNTRUSTED_EXTERNAL: config.untrustedTtlSeconds,
       AUDIT_ACTION_HISTORY: undefined
-    }
+    },
+    ...(config.persistenceFilePath ? { persistenceFilePath: config.persistenceFilePath } : {})
   });
+  // Load durable state before serving requests (no-op when persistence disabled).
+  await memoryPlane.load();
   let lastPruneAt = Date.now();
 
   await startHttpService({

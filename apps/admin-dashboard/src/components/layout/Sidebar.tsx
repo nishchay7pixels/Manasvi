@@ -107,7 +107,7 @@ export function Sidebar() {
           <span className="sidebar__footer-dot" />
           <span>local</span>
         </div>
-        <span className="sidebar__footer-ver">v0.1.0</span>
+        <span className="sidebar__footer-ver">v0.2.0</span>
       </div>
     </aside>
   );

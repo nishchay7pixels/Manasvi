@@ -355,6 +355,25 @@ export const COMMAND_REGISTRY: CommandDef[] = [
     ],
     notes: "Approval queue CLI requires backend approval REST API. Currently scaffolded."
   },
+  {
+    name: "clarifications",
+    aliases: ["continue"],
+    group: "governance",
+    status: "experimental",
+    description: "Resume or inspect pending counter-questions",
+    syntax: "pnpm manasvi clarifications <list|continue|inspect|cancel>",
+    examples: [
+      "pnpm manasvi clarifications list",
+      "pnpm manasvi clarifications continue clar:123 \"3 PM\"",
+      "pnpm manasvi continue clar:123 \"3 PM\""
+    ],
+    subcommands: [
+      { name: "list", description: "List pending clarifications when backend support is available", syntax: "clarifications list" },
+      { name: "continue", description: "Submit an answer for a pending clarification", syntax: "clarifications continue <clarificationId> \"answer\"" },
+      { name: "inspect", description: "Inspect a pending clarification when backend support is available", syntax: "clarifications inspect <clarificationId>" },
+      { name: "cancel", description: "Cancel a pending clarification when backend support is available", syntax: "clarifications cancel <clarificationId>" }
+    ]
+  },
 
   // ── Integrations ─────────────────────────────────────────────────────────────
   {

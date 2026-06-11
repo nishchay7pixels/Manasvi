@@ -48,7 +48,11 @@ export const orchestratorConfigSchema = baseServiceConfigSchema.extend({
   /** HMAC-SHA256 key id used to sign execution intents at creation time. */
   intentSigningKeyId: z.string().min(1),
   /** HMAC-SHA256 secret used to sign execution intents at creation time. */
-  intentSigningSecret: z.string().min(1)
+  intentSigningSecret: z.string().min(1),
+  approvalVerificationKeys: z.record(z.string().min(1)).refine((value) => Object.keys(value).length > 0, {
+    message: "At least one approval verification key is required"
+  }),
+  agentRunStoreFile: z.string().min(1).optional()
 });
 
 export type OrchestratorServiceConfig = z.infer<typeof orchestratorConfigSchema>;
@@ -131,7 +135,24 @@ export async function loadOrchestratorServiceConfig(): Promise<OrchestratorServi
       intentSigningKeyId:
         (await secrets.optional("INTENT_SIGNING_KEY_ID")) ?? (await secrets.require("INTERNAL_AUTH_KEY_ID")),
       intentSigningSecret:
-        (await secrets.optional("INTENT_SIGNING_SECRET")) ?? (await secrets.require("INTERNAL_AUTH_SIGNING_SECRET"))
+        (await secrets.optional("INTENT_SIGNING_SECRET")) ?? (await secrets.require("INTERNAL_AUTH_SIGNING_SECRET")),
+      approvalVerificationKeys: (await secrets.require("APPROVAL_VERIFICATION_KEYS"))
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0)
+        .reduce<Record<string, string>>((acc, entry) => {
+          const separator = entry.indexOf(":");
+          if (separator <= 0 || separator >= entry.length - 1) {
+            return acc;
+          }
+          const keyId = entry.slice(0, separator);
+          const secret = entry.slice(separator + 1);
+          acc[keyId] = secret;
+          return acc;
+        }, {}),
+      ...(env.ORCHESTRATOR_AGENT_RUN_STORE_FILE && env.ORCHESTRATOR_AGENT_RUN_STORE_FILE.trim().length > 0
+        ? { agentRunStoreFile: env.ORCHESTRATOR_AGENT_RUN_STORE_FILE.trim() }
+        : {})
     })
   });
 }

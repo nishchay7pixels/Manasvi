@@ -158,7 +158,8 @@ const sidebars: SidebarsConfig = {
         "security/trust-classified-memory",
         "security/replay-tampering",
         "security/multi-tenant",
-        "security/auditability"
+        "security/auditability",
+        "security/production-readiness"
       ]
     },
     {

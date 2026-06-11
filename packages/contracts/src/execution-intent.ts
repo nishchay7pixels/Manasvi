@@ -89,7 +89,8 @@ export const executionIntentSchema = z.object({
   snapshot: executionIntentSnapshotSchema,
   payloadHash: z.string().min(1),
   integrity: z.object({
-    algorithm: z.literal("hmac-sha256"),
+    // hmac-sha256 (symmetric, default) or ecdsa-p256-sha256 (asymmetric).
+    algorithm: z.enum(["hmac-sha256", "ecdsa-p256-sha256"]),
     keyId: z.string().min(1),
     value: z.string().min(1),
     signedAt: z.string().datetime({ offset: true }),
@@ -159,7 +160,7 @@ export const approvedIntentArtifactSchema = z.object({
   nonce: z.string().min(1),
   trace: policyTraceSchema,
   signature: z.object({
-    algorithm: z.literal("hmac-sha256"),
+    algorithm: z.enum(["hmac-sha256", "ecdsa-p256-sha256"]),
     keyId: z.string().min(1),
     value: z.string().min(1)
   }),

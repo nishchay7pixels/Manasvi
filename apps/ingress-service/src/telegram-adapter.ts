@@ -219,7 +219,8 @@ export function extractResponseTextFromOrchestratorResult(input: unknown): strin
         .object({
           responseText: z.string().min(1).optional(),
           status: z.string().optional(),
-          reasonCode: z.string().optional()
+          reasonCode: z.string().optional(),
+          clarification: z.object({ question: z.string().min(1).optional() }).optional()
         })
         .optional()
     })
@@ -233,6 +234,9 @@ export function extractResponseTextFromOrchestratorResult(input: unknown): strin
   }
   if (parsed.data.outcome?.responseText) {
     return sanitizeUserFacingResponse(parsed.data.outcome.responseText, status);
+  }
+  if (status === "awaiting_clarification" && parsed.data.outcome?.clarification?.question) {
+    return parsed.data.outcome.clarification.question;
   }
   return "Request processed, but no response text was available.";
 }

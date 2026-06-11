@@ -460,3 +460,59 @@ test("context retrieval preserves trust labels across classes", () => {
   assert.equal(candidates.records.length >= 2, true);
   assert.equal(candidates.records.some((record) => record.trustClassification === "EXTERNAL_UNTRUSTED"), true);
 });
+
+test("durable persistence: records survive a simulated restart", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "manasvi-mem-"));
+  const persistenceFilePath = join(dir, "memory.jsonl");
+  const ctx = context();
+  const opts = {
+    serviceName: "memory-service",
+    encryptionKey: "manasvi-local-memory-encryption-key",
+    encryptionKeyRef: "memory-key:local",
+    ttlByClass: {
+      EPHEMERAL_SESSION: undefined,
+      USER_DURABLE: undefined,
+      ORG_SHARED_TRUSTED: undefined,
+      UNTRUSTED_EXTERNAL: undefined,
+      AUDIT_ACTION_HISTORY: undefined
+    },
+    persistenceFilePath
+  } as const;
+
+  try {
+    const first = new InMemoryTrustClassifiedMemoryPlane(opts);
+    await first.load();
+    // USER_DURABLE is a sensitive class -> content is encrypted-at-rest on disk.
+    const durable = first.createRecord({
+      write: writeRequest({
+        memoryClass: "USER_DURABLE",
+        namespace: "tenant/tenant-local/workspace/workspace-local/user/user:alice/notes",
+        ownerPrincipal: { principalId: "user:alice", principalType: "human_user" },
+        content: { text: "secret-durable-note", data: {} }
+      }),
+      principalContext: ctx
+    });
+
+    // Simulated restart: a fresh plane instance loading the same file.
+    const second = new InMemoryTrustClassifiedMemoryPlane(opts);
+    await second.load();
+    const reread = second.getRecord({
+      recordId: durable.recordId,
+      principalContext: ctx,
+      trace: writeRequest().trace
+    });
+    assert.equal(reread?.recordId, durable.recordId);
+    // Content decrypts correctly after reload (encryption key + iv/tag persisted).
+    assert.equal(reread?.content.text, "secret-durable-note");
+
+    // The on-disk file must not contain the plaintext for the sensitive class.
+    const { readFileSync } = await import("node:fs");
+    const onDisk = readFileSync(persistenceFilePath, "utf8");
+    assert.doesNotMatch(onDisk, /secret-durable-note/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

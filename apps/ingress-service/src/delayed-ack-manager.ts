@@ -58,24 +58,24 @@ interface RequestState {
 }
 
 const GENERIC_ACK_MESSAGES: readonly string[] = [
-  "Got it — looking into that.",
-  "Checking now.",
-  "Working on it.",
-  "Looking into your request.",
-  "I'm pulling that together."
+  "sure",
+  "on it",
+  "give me a sec",
+  "let me check",
+  "one moment"
 ];
 
 const CONTEXTUAL_ACK_MESSAGES: Partial<Record<WorkflowType, string>> = {
-  gmail_read: "Looking through your email now.",
-  gmail_write: "Working on your email now.",
-  calendar_read: "Got it — checking your calendar.",
-  drive_read: "Looking through your Drive now.",
-  file_read: "Reading that file now.",
-  web_search: "Searching for that now.",
-  approval_wait: "Working on it — this may need a moment.",
-  remote_execution: "Running that now.",
-  long_summary: "Working on it.",
-  tool_use: "Checking that now."
+  gmail_read: "sure, checking your inbox",
+  gmail_write: "on it",
+  calendar_read: "sure, let me check your calendar",
+  drive_read: "sure, checking Drive",
+  file_read: "on it",
+  web_search: "let me look that up",
+  approval_wait: "on it — this may need a moment",
+  remote_execution: "running that now",
+  long_summary: "give me a sec",
+  tool_use: "sure"
 };
 
 export class DelayedAckManager {
@@ -119,6 +119,7 @@ export class DelayedAckManager {
     if (!this.config.enabled) return;
 
     const workflowType = input.workflowType ?? "generic";
+    if (workflowType === "fast_direct_response") return;
     const ackMessage = this.selectAckMessage(workflowType);
 
     const state: RequestState = {
@@ -264,7 +265,16 @@ export class DelayedAckManager {
  * Used as a lightweight heuristic — callers may always override with an explicit hint.
  */
 export function detectWorkflowType(messageText: string): WorkflowType {
-  const lower = messageText.toLowerCase();
+  const lower = messageText.toLowerCase().trim();
+
+  // Greetings, reactions, and simple chitchat — no tools needed, suppress the ack.
+  if (
+    /^(hi|hey|hello|sup|yo|howdy|good morning|good afternoon|good evening|good night)\b[.!?]?$/.test(lower) ||
+    /^(thanks?|thank you|thx|ty|great|awesome|ok|okay|k|cool|nice|got it|perfect|sounds good)[.!?]?$/.test(lower) ||
+    /^(who are you|what are you|what can you do|what do you do)\??$/.test(lower)
+  ) {
+    return "fast_direct_response";
+  }
 
   const isEmailWord = /\b(email|gmail|inbox|unread|message|messages)\b/.test(lower);
   const isWriteAction = /\b(send|compose|write|reply|forward|draft)\b/.test(lower);

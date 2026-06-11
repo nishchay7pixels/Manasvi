@@ -18,14 +18,14 @@ These attacks are particularly relevant to AI systems because authorization arti
 
 Every authorized action is represented as a **signed execution intent** containing:
 
-- A cryptographic signature (HMAC-SHA256) over all intent fields
+- A cryptographic signature over all intent fields. HMAC-SHA256 is the current compatibility path; ECDSA P-256 support exists in the executor SDK for asymmetric rollout.
 - A **payload hash** — a SHA-256 fingerprint of the action parameters
 - An expiration time
 - An idempotency key
 
 **Against tampering**: Changing any field in the intent — including the parameters — changes the payload hash. The execution manager recomputes the expected hash and rejects any request where they don't match. Changing the signature field directly is impossible without the signing key.
 
-**Against replay**: The idempotency key is recorded on first successful execution. A duplicate intent with the same idempotency key is recognized and rejected.
+**Against replay**: The idempotency key is recorded on first successful execution. A duplicate intent with the same idempotency key is recognized and rejected. Track A added durable consumed-set storage so replay protection can survive service restarts when the relevant replay store directory is configured.
 
 **Against stale reuse**: The expiration time is part of the signed payload. An expired intent cannot be used to authorize execution.
 
@@ -44,7 +44,7 @@ Approval artifacts include:
 
 **Against stale reuse**: Approval artifacts expire independently of the intent (default: 15 minutes).
 
-**Against forgery**: The signature covers the nonce as a committed field. Swapping the nonce in a captured artifact without recalculating the HMAC produces an invalid signature.
+**Against forgery**: The signature covers the nonce as a committed field. Swapping the nonce in a captured artifact without recalculating the signature produces an invalid artifact.
 
 ## Defense: dispatch artifacts
 
@@ -63,7 +63,7 @@ Remote dispatch requests (node-to-node) include:
 
 ```
 Orchestrator issues execution intent
-         │  (HMAC-SHA256 signature + payload hash + expiry + idempotency)
+         │  (signature + payload hash + expiry + idempotency)
          ▼
 Execution Manager verifies intent
          │  (checks signature, hash, expiry, idempotency)
@@ -81,6 +81,10 @@ Execution proceeds
 ```
 
 Each step verifies independently. Compromise of one step does not compromise the others.
+
+## Current signing status
+
+HMAC signing is still the default service path. ECDSA P-256 helpers are implemented in the executor SDK so deployments can move toward a stronger model where orchestrator and approval-service hold private keys while execution-manager and node-agent hold only public keys. That service-wide key wiring remains a production-hardening follow-up.
 
 ## Related concepts
 

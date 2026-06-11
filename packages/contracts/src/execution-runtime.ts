@@ -48,6 +48,17 @@ export const secretInjectionPolicySchema = z.object({
 });
 export type SecretInjectionPolicy = z.infer<typeof secretInjectionPolicySchema>;
 
+/**
+ * Server-side shell command allowlist. This is operator-controlled policy that
+ * travels inside the runtime policy (never from tool invocation parameters). An
+ * empty `allowedCommands` list means the shell-command tool is denied
+ * (fail-closed). See SF-001.
+ */
+export const shellCommandPolicySchema = z.object({
+  allowedCommands: z.array(z.string().min(1)).default([])
+});
+export type ShellCommandPolicy = z.infer<typeof shellCommandPolicySchema>;
+
 export const runtimePolicySchema = z.object({
   schemaVersion: z.literal(EXECUTION_RUNTIME_CONTRACT_VERSION),
   policyId: z.string().min(1),
@@ -58,6 +69,7 @@ export const runtimePolicySchema = z.object({
   filesystem: filesystemPolicySchema,
   network: networkPolicySchema,
   secrets: secretInjectionPolicySchema,
+  shellCommands: shellCommandPolicySchema.default({ allowedCommands: [] }),
   cleanup: z.object({
     removeWorkspaceAfterRun: z.boolean().default(true)
   }),

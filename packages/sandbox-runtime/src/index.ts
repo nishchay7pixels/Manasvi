@@ -70,6 +70,30 @@ const noteDestination = (host, port, protocol) => {
   }
 };
 
+const gatewayApprovalRequired = (response, body) =>
+  response.status === 202 ||
+  body?.approvalRequired === true ||
+  body?.permission?.decision === "require_approval";
+
+const gatewayApprovalDetail = (body) => {
+  if (typeof body?.error?.message === "string") return body.error.message;
+  if (typeof body?.message === "string") return body.message;
+  if (Array.isArray(body?.approvalReason) && body.approvalReason.length > 0) return body.approvalReason.join(",");
+  if (Array.isArray(body?.permission?.reasonCodes) && body.permission.reasonCodes.length > 0) {
+    return body.permission.reasonCodes.join(",");
+  }
+  return "";
+};
+
+const throwGatewayApprovalRequired = (prefix, code, response, body) => {
+  const upstreamDetail = gatewayApprovalDetail(body);
+  const err = new Error(prefix + ":" + response.status + (upstreamDetail ? ":" + upstreamDetail : ""));
+  err.code = code;
+  err.details = body;
+  err.approvalRequired = true;
+  throw err;
+};
+
 const enforceNetwork = (host, port, protocol) => {
   const h = normalizeHost(host || "localhost");
   const p = Number(port || (protocol === "https" ? 443 : protocol === "http" ? 80 : 0));
@@ -1135,9 +1159,12 @@ const handlers = {
       body: JSON.stringify(payload)
     });
     const body = await response.json();
+    if (gatewayApprovalRequired(response, body)) {
+      throwGatewayApprovalRequired("GMAIL_CREATE_DRAFT_FAILED", "GMAIL_APPROVAL_REQUIRED", response, body);
+    }
     if (!response.ok) {
       const err = new Error("GMAIL_CREATE_DRAFT_FAILED:" + response.status);
-      err.code = response.status === 202 ? "GMAIL_APPROVAL_REQUIRED" : "TOOL_UPSTREAM_ERROR";
+      err.code = "TOOL_UPSTREAM_ERROR";
       err.details = body;
       throw err;
     }
@@ -1154,9 +1181,12 @@ const handlers = {
       body: JSON.stringify(payload)
     });
     const body = await response.json();
+    if (gatewayApprovalRequired(response, body)) {
+      throwGatewayApprovalRequired("GMAIL_CREATE_REPLY_DRAFT_FAILED", "GMAIL_APPROVAL_REQUIRED", response, body);
+    }
     if (!response.ok) {
       const err = new Error("GMAIL_CREATE_REPLY_DRAFT_FAILED:" + response.status);
-      err.code = response.status === 202 ? "GMAIL_APPROVAL_REQUIRED" : "TOOL_UPSTREAM_ERROR";
+      err.code = "TOOL_UPSTREAM_ERROR";
       err.details = body;
       throw err;
     }
@@ -1173,18 +1203,14 @@ const handlers = {
       body: JSON.stringify(payload)
     });
     const body = await response.json();
+    if (gatewayApprovalRequired(response, body)) {
+      throwGatewayApprovalRequired("GMAIL_SEND_FAILED", "GMAIL_SEND_APPROVAL_REQUIRED", response, body);
+    }
     if (!response.ok) {
-      // 202 means approval required — surface this explicitly so the caller knows to request approval
-      const upstreamDetail =
-        typeof body?.error?.message === "string"
-          ? body.error.message
-          : typeof body?.message === "string"
-            ? body.message
-            : "";
+      const upstreamDetail = gatewayApprovalDetail(body);
       const err = new Error("GMAIL_SEND_FAILED:" + response.status + (upstreamDetail ? ":" + upstreamDetail : ""));
-      err.code = response.status === 202 ? "GMAIL_SEND_APPROVAL_REQUIRED" : "TOOL_UPSTREAM_ERROR";
+      err.code = "TOOL_UPSTREAM_ERROR";
       err.details = body;
-      err.approvalRequired = response.status === 202;
       throw err;
     }
     return body?.result ?? body;
@@ -1210,9 +1236,12 @@ const handlers = {
       }
     );
     const body = await response.json();
+    if (gatewayApprovalRequired(response, body)) {
+      throwGatewayApprovalRequired("GMAIL_ARCHIVE_FAILED", "GMAIL_APPROVAL_REQUIRED", response, body);
+    }
     if (!response.ok) {
       const err = new Error("GMAIL_ARCHIVE_FAILED:" + response.status);
-      err.code = response.status === 202 ? "GMAIL_APPROVAL_REQUIRED" : "TOOL_UPSTREAM_ERROR";
+      err.code = "TOOL_UPSTREAM_ERROR";
       err.details = body;
       throw err;
     }
@@ -1239,9 +1268,12 @@ const handlers = {
       }
     );
     const body = await response.json();
+    if (gatewayApprovalRequired(response, body)) {
+      throwGatewayApprovalRequired("GMAIL_LABEL_FAILED", "GMAIL_APPROVAL_REQUIRED", response, body);
+    }
     if (!response.ok) {
       const err = new Error("GMAIL_LABEL_FAILED:" + response.status);
-      err.code = response.status === 202 ? "GMAIL_APPROVAL_REQUIRED" : "TOOL_UPSTREAM_ERROR";
+      err.code = "TOOL_UPSTREAM_ERROR";
       err.details = body;
       throw err;
     }
@@ -1359,9 +1391,12 @@ const handlers = {
       body: JSON.stringify(payload)
     });
     const body = await response.json();
+    if (gatewayApprovalRequired(response, body)) {
+      throwGatewayApprovalRequired("CALENDAR_CREATE_EVENT_FAILED", "CALENDAR_WRITE_APPROVAL_REQUIRED", response, body);
+    }
     if (!response.ok) {
       const err = new Error("CALENDAR_CREATE_EVENT_FAILED:" + response.status);
-      err.code = response.status === 202 ? "CALENDAR_WRITE_APPROVAL_REQUIRED" : "TOOL_UPSTREAM_ERROR";
+      err.code = "TOOL_UPSTREAM_ERROR";
       err.details = body;
       throw err;
     }
@@ -1383,9 +1418,12 @@ const handlers = {
       body: JSON.stringify(payload)
     });
     const body = await response.json();
+    if (gatewayApprovalRequired(response, body)) {
+      throwGatewayApprovalRequired("CALENDAR_UPDATE_EVENT_FAILED", "CALENDAR_WRITE_APPROVAL_REQUIRED", response, body);
+    }
     if (!response.ok) {
       const err = new Error("CALENDAR_UPDATE_EVENT_FAILED:" + response.status);
-      err.code = response.status === 202 ? "CALENDAR_WRITE_APPROVAL_REQUIRED" : "TOOL_UPSTREAM_ERROR";
+      err.code = "TOOL_UPSTREAM_ERROR";
       err.details = body;
       throw err;
     }
@@ -1407,9 +1445,12 @@ const handlers = {
       body: JSON.stringify(payload)
     });
     const body = await response.json();
+    if (gatewayApprovalRequired(response, body)) {
+      throwGatewayApprovalRequired("CALENDAR_DELETE_EVENT_FAILED", "CALENDAR_WRITE_APPROVAL_REQUIRED", response, body);
+    }
     if (!response.ok) {
       const err = new Error("CALENDAR_DELETE_EVENT_FAILED:" + response.status);
-      err.code = response.status === 202 ? "CALENDAR_WRITE_APPROVAL_REQUIRED" : "TOOL_UPSTREAM_ERROR";
+      err.code = "TOOL_UPSTREAM_ERROR";
       err.details = body;
       throw err;
     }
@@ -1426,10 +1467,20 @@ const handlers = {
         args = parts.slice(1);
       }
     }
-    const allowedCommands = Array.isArray(parameters.allowedCommands)
-      ? parameters.allowedCommands.map(String)
-      : ["echo", "pwd", "ls", "node"];
+    // SF-001: the allowlist is server-side operator policy carried in the
+    // runtime policy. It is NEVER read from tool invocation parameters, which
+    // may be attacker/model controlled. An absent or empty allowlist fails
+    // closed (shell tool denied).
+    const shellPolicy = (payload.runtimePolicy && payload.runtimePolicy.shellCommands) || {};
+    const allowedCommands = Array.isArray(shellPolicy.allowedCommands)
+      ? shellPolicy.allowedCommands.map(String)
+      : [];
     const timeoutMs = Math.max(1, Math.min(120000, Number(parameters.timeoutMs || 5000)));
+    if (allowedCommands.length === 0) {
+      const err = new Error("SHELL_ALLOWLIST_NOT_CONFIGURED");
+      err.code = "SHELL_ALLOWLIST_NOT_CONFIGURED";
+      throw err;
+    }
     if (!allowedCommands.includes(command)) {
       const err = new Error("COMMAND_NOT_ALLOWED:" + command);
       err.code = "COMMAND_NOT_ALLOWED";
@@ -1741,6 +1792,9 @@ export async function runSandboxedExecution(input: SandboxRunInput): Promise<San
     parameters: request.parameters,
     runtimePolicy: {
       network: request.runtimePolicy.network,
+      // SF-001: forward the operator-controlled shell allowlist to the worker.
+      // Defaults to empty (fail-closed) for older runtime policies.
+      shellCommands: request.runtimePolicy.shellCommands ?? { allowedCommands: [] },
       filesystem: {
         ...request.runtimePolicy.filesystem,
         readPaths: [
@@ -1873,7 +1927,13 @@ export async function runSandboxedExecution(input: SandboxRunInput): Promise<San
     pushLog("timeout", { timeoutMs: request.runtimePolicy.timeoutMs });
   } else if (!parsedWorker.ok || exit.code !== 0) {
     const code = parsedWorker.errorCode ?? "EXECUTION_FAILED";
-    if (code === "NETWORK_EGRESS_BLOCKED" || code === "FS_WRITE_BLOCKED" || code === "FS_READ_BLOCKED") {
+    if (
+      code === "NETWORK_EGRESS_BLOCKED" ||
+      code === "FS_WRITE_BLOCKED" ||
+      code === "FS_READ_BLOCKED" ||
+      code === "COMMAND_NOT_ALLOWED" ||
+      code === "SHELL_ALLOWLIST_NOT_CONFIGURED"
+    ) {
       status = "policy_violation";
     } else if (exit.signal === "SIGXCPU") {
       status = "quota_exceeded";

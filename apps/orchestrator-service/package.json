@@ -17,6 +17,7 @@
     "@manasvi/auth": "workspace:*",
     "@manasvi/contracts": "workspace:*",
     "@manasvi/event-bus": "workspace:*",
+    "@manasvi/executor-sdk": "workspace:*",
     "@manasvi/model-adapter": "workspace:*",
     "@manasvi/memory-sdk": "workspace:*",
     "@manasvi/policy-sdk": "workspace:*",

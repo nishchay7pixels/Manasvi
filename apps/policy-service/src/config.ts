@@ -13,7 +13,10 @@ export const policyConfigSchema = baseServiceConfigSchema.extend({
   internalAuthVerificationKeys: z.record(z.string().min(1)).refine((value) => Object.keys(value).length > 0, {
     message: "At least one internal auth verification key is required"
   }),
-  decisionAuditBufferSize: z.number().int().positive().max(5000).default(500)
+  decisionAuditBufferSize: z.number().int().positive().max(5000).default(500),
+  // SF-007: forward policy decisions to the append-only audit service.
+  auditServiceBaseUrl: z.string().url().default("http://localhost:4107"),
+  auditForwardingEnabled: z.boolean().default(true)
 });
 
 export type PolicyServiceConfig = z.infer<typeof policyConfigSchema>;
@@ -50,6 +53,8 @@ export async function loadPolicyServiceConfig(): Promise<PolicyServiceConfig> {
           return acc;
         }, {}),
       decisionAuditBufferSize: Number(env.POLICY_DECISION_AUDIT_BUFFER_SIZE ?? 500),
+      auditServiceBaseUrl: env.AUDIT_SERVICE_BASE_URL ?? "http://localhost:4107",
+      auditForwardingEnabled: env.POLICY_AUDIT_FORWARDING_ENABLED !== "false",
       policySigningKey:
         profile === "staging" || profile === "production"
           ? await secrets.require("POLICY_SIGNING_KEY")
