@@ -39,7 +39,12 @@ export const executionConfigSchema = baseServiceConfigSchema.extend({
   // Retention for consumed-artifact/nonce/idempotency keys. MUST exceed the
   // approved-artifact and intent TTLs, otherwise a replay could land after the
   // record is pruned but while the artifact is still valid.
-  replayRetentionSeconds: z.number().int().positive().max(86400).default(3600)
+  replayRetentionSeconds: z.number().int().positive().max(86400).default(3600),
+  // SF-003: set true only when the sandbox worker runs inside an OS-isolated
+  // (containerized) environment. When false, tools whose manifest declares
+  // requiresNativeIsolation are refused (fail-closed) because the JS-level
+  // sandbox cannot contain native processes/addons.
+  sandboxContainerized: z.boolean().default(false)
 });
 
 export type ExecutionManagerConfig = z.infer<typeof executionConfigSchema>;
@@ -156,6 +161,7 @@ export async function loadExecutionManagerConfig(): Promise<ExecutionManagerConf
         ? { replayStoreDir: env.EXECUTION_REPLAY_STORE_DIR.trim() }
         : {}),
       replayRetentionSeconds: Number(env.EXECUTION_REPLAY_RETENTION_SECONDS ?? 3600),
+      sandboxContainerized: env.EXECUTION_SANDBOX_CONTAINERIZED === "true",
       executionControlToken:
         profile === "staging" || profile === "production"
           ? await secrets.require("EXECUTION_CONTROL_TOKEN")

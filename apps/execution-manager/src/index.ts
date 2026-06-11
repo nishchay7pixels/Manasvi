@@ -545,6 +545,28 @@ async function main(): Promise<void> {
           });
           return true;
         }
+        // SF-003: tools that need OS-level isolation (native processes/addons)
+        // are refused unless the sandbox runs in a containerized environment,
+        // because the JS-level sandbox cannot contain them. Fail-closed.
+        if (incoming.contract.manifest.runtimeHints.requiresNativeIsolation && !config.sandboxContainerized) {
+          appendIntegrityAudit({
+            eventType: "execution.integrity.validation_failed",
+            code: "SANDBOX_REQUIRES_NATIVE_ISOLATION",
+            intentId: incoming.contract.intent.intentId,
+            artifactId: incoming.contract.artifact.artifactId,
+            toolId: incoming.contract.manifest.toolId,
+            traceId: trace.traceId,
+            correlationId: trace.correlationId
+          });
+          respondJson(res, 422, {
+            schemaVersion: CONTRACT_SCHEMA_VERSION,
+            accepted: false,
+            errorCode: "SANDBOX_REQUIRES_NATIVE_ISOLATION",
+            error:
+              "This tool requires OS-level isolation. Run the execution manager with a containerized sandbox (EXECUTION_SANDBOX_CONTAINERIZED=true) to enable it."
+          });
+          return true;
+        }
         const validation = validateExecutionAuthorization({
           intent: incoming.contract.intent,
           artifact: incoming.contract.artifact,

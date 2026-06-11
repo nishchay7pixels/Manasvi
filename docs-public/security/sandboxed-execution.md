@@ -64,6 +64,31 @@ Tool output is capped to prevent:
 
 Default cap: 65KB. Output exceeding the limit is truncated, and the truncation is noted in the execution record.
 
+## Isolation level (important)
+
+The current sandbox enforces constraints at the **JavaScript level**: it runs the
+tool in a separate child process and intercepts Node's `fs`, `net`, `http`,
+`https`, and `fetch` APIs. This is **not** OS-level containerization.
+
+What this means in practice:
+
+- Filesystem and network limits apply to code using Node's standard library.
+- They can be bypassed by **native addons** (`*.node` binaries), worker threads
+  that re-enter unpatched globals, or `node:vm` contexts. A tool that spawns a
+  native OS process is **not** contained.
+- For untrusted or native-process workloads you must run the execution manager
+  inside an OS-isolated environment (container with a seccomp profile, gVisor,
+  or a microVM) and set `EXECUTION_SANDBOX_CONTAINERIZED=true`.
+
+To make this safe by default, a tool manifest can declare
+`runtimeHints.requiresNativeIsolation: true`. The execution manager **refuses**
+to run such a tool unless it is running in a containerized environment
+(`SANDBOX_REQUIRES_NATIVE_ISOLATION`, fail-closed). The built-in
+`tool.shell-command` sets this flag because it spawns a native process.
+
+This is tracked as security finding **SF-003**; full OS-level isolation is
+planned (see the container execution plan in the internal docs).
+
 ## What the sandbox doesn't cover
 
 Sandboxing constrains the execution environment, but it doesn't eliminate the need for policy evaluation. A tool that is within its declared constraints can still be inappropriate in a given context (wrong user, wrong resource, policy violation).

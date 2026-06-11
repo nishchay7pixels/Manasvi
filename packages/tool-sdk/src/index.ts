@@ -527,7 +527,10 @@ export const BUILTIN_TOOL_SPECS: Record<BuiltInToolId, BuiltInToolSpec> = {
         filesystemProfile: "scratch_write",
         declaredSecretRefs: [],
         requireExecutorPath: true,
-        approvalSensitive: true
+        approvalSensitive: true,
+        // SF-003: spawns a native OS process — the JS-level sandbox cannot
+        // contain it. Requires an OS-isolated execution environment.
+        requiresNativeIsolation: true
       },
       runtimeBinding: {
         toolRef: "tool:shell-command",
