@@ -44,7 +44,9 @@ export const executionConfigSchema = baseServiceConfigSchema.extend({
   // (containerized) environment. When false, tools whose manifest declares
   // requiresNativeIsolation are refused (fail-closed) because the JS-level
   // sandbox cannot contain native processes/addons.
-  sandboxContainerized: z.boolean().default(false)
+  sandboxContainerized: z.boolean().default(false),
+  // MCP servers to host and expose as governed tools (MCP_SERVERS_JSON).
+  mcpServersJson: z.string().default("")
 });
 
 export type ExecutionManagerConfig = z.infer<typeof executionConfigSchema>;
@@ -162,6 +164,7 @@ export async function loadExecutionManagerConfig(): Promise<ExecutionManagerConf
         : {}),
       replayRetentionSeconds: Number(env.EXECUTION_REPLAY_RETENTION_SECONDS ?? 3600),
       sandboxContainerized: env.EXECUTION_SANDBOX_CONTAINERIZED === "true",
+      mcpServersJson: env.MCP_SERVERS_JSON ?? "",
       executionControlToken:
         profile === "staging" || profile === "production"
           ? await secrets.require("EXECUTION_CONTROL_TOKEN")

@@ -41,6 +41,7 @@ import { DurableAgentRunStore } from "./agent-run-store.js";
 import { InMemoryPendingClarificationStore } from "./clarification.js";
 import { resolveIngressEventSessionId } from "./ingress-event-session.js";
 import { buildExecutionIntentFromPolicy } from "./intent-planner.js";
+import { registerMcpTools } from "./mcp-tools.js";
 import { type HarnessEventResultRecord } from "./model-integration.js";
 import { queryPolicyForOrchestration } from "./policy-integration.js";
 
@@ -172,6 +173,16 @@ async function main(): Promise<void> {
   const harnessEventResults = new Map<string, HarnessEventResultRecord>();
   const executionIntents = new Map<string, z.infer<typeof executionIntentSchema>>();
   const toolRegistry = new InMemoryToolRegistry({ preloadBuiltIns: true });
+
+  // Register MCP tools discovered from the execution manager. They are governed
+  // exactly like built-in tools (policy/intent/approval); execution is routed
+  // back to the execution manager's MCP host.
+  await registerMcpTools({
+    executionManagerBaseUrl: config.executionManagerBaseUrl,
+    toolRegistry,
+    servicePrincipal: { principalId: `service:${config.serviceName}`, principalType: "service" }
+  });
+
   const harnessResultTtlMs = config.harnessEventResultTtlSeconds * 1000;
 
   const upsertHarnessEventResult = (record: HarnessEventResultRecord): void => {

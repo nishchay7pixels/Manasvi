@@ -23,9 +23,16 @@
             "callerIds": [],
             "actorIds": []
           },
-          "actionClasses": ["administer-policy"],
-          "resourceClasses": ["service-endpoint", "audit-stream"],
-          "resourceIdPatterns": ["*"],
+          "actionClasses": [
+            "administer-policy"
+          ],
+          "resourceClasses": [
+            "service-endpoint",
+            "audit-stream"
+          ],
+          "resourceIdPatterns": [
+            "*"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -34,7 +41,9 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["guardrail"]
+            "tags": [
+              "guardrail"
+            ]
           }
         },
         {
@@ -44,15 +53,27 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
+            "callerTypes": [
+              "service"
+            ],
             "actorTypes": [],
-            "callerIds": ["service:policy-service"],
+            "callerIds": [
+              "service:policy-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["administer-policy"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["policy:*"],
-          "requiredCapabilities": ["policy.admin"],
+          "actionClasses": [
+            "administer-policy"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "policy:*"
+          ],
+          "requiredCapabilities": [
+            "policy.admin"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -60,7 +81,9 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["policy-admin"]
+            "tags": [
+              "policy-admin"
+            ]
           }
         },
         {
@@ -75,9 +98,15 @@
             "callerIds": [],
             "actorIds": []
           },
-          "actionClasses": ["skip-approval"],
-          "resourceClasses": ["approval-authority"],
-          "resourceIdPatterns": ["*"],
+          "actionClasses": [
+            "skip-approval"
+          ],
+          "resourceClasses": [
+            "approval-authority"
+          ],
+          "resourceIdPatterns": [
+            "*"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -86,7 +115,9 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["guardrail"]
+            "tags": [
+              "guardrail"
+            ]
           }
         }
       ]
@@ -104,15 +135,31 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["invoke"],
-          "resourceClasses": ["agent-definition"],
-          "resourceIdPatterns": ["agent:*"],
-          "requiredCapabilities": ["agent.invoke"],
+          "actionClasses": [
+            "invoke"
+          ],
+          "resourceClasses": [
+            "agent-definition"
+          ],
+          "resourceIdPatterns": [
+            "agent:*"
+          ],
+          "requiredCapabilities": [
+            "agent.invoke"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -121,7 +168,9 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["orchestration"]
+            "tags": [
+              "orchestration"
+            ]
           }
         },
         {
@@ -131,15 +180,32 @@
           "effect": "require_approval",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["agent"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "agent"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["access-network", "execute"],
-          "resourceClasses": ["tool-endpoint", "network-zone"],
-          "resourceIdPatterns": ["tool:*", "network:*"],
-          "requiredCapabilities": ["tool.invoke"],
+          "actionClasses": [
+            "access-network",
+            "execute"
+          ],
+          "resourceClasses": [
+            "tool-endpoint",
+            "network-zone"
+          ],
+          "resourceIdPatterns": [
+            "tool:*",
+            "network:*"
+          ],
+          "requiredCapabilities": [
+            "tool.invoke"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -147,7 +213,10 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["tooling", "approval"]
+            "tags": [
+              "tooling",
+              "approval"
+            ]
           }
         },
         {
@@ -157,15 +226,33 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["read"],
-          "resourceClasses": ["memory-namespace", "session"],
-          "resourceIdPatterns": ["memory:*", "session:*"],
-          "requiredCapabilities": ["memory.read"],
+          "actionClasses": [
+            "read"
+          ],
+          "resourceClasses": [
+            "memory-namespace",
+            "session"
+          ],
+          "resourceIdPatterns": [
+            "memory:*",
+            "session:*"
+          ],
+          "requiredCapabilities": [
+            "memory.read"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -173,7 +260,10 @@
           },
           "metadata": {
             "highRiskCoverage": false,
-            "tags": ["memory", "session"]
+            "tags": [
+              "memory",
+              "session"
+            ]
           }
         },
         {
@@ -183,13 +273,25 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["read"],
-          "resourceClasses": ["memory-namespace"],
+          "actionClasses": [
+            "read"
+          ],
+          "resourceClasses": [
+            "memory-namespace"
+          ],
           "resourceIdPatterns": [
             "tenant/*/workspace/*/session/*",
             "tenant/*/workspace/*/user/*",
@@ -198,7 +300,9 @@
             "tenant/*/workspace/*/audit/*",
             "memory/query"
           ],
-          "requiredCapabilities": ["memory.read"],
+          "requiredCapabilities": [
+            "memory.read"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -207,7 +311,10 @@
           },
           "metadata": {
             "highRiskCoverage": false,
-            "tags": ["memory", "read"]
+            "tags": [
+              "memory",
+              "read"
+            ]
           }
         },
         {
@@ -217,19 +324,33 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["mutate-memory"],
-          "resourceClasses": ["memory-namespace"],
+          "actionClasses": [
+            "mutate-memory"
+          ],
+          "resourceClasses": [
+            "memory-namespace"
+          ],
           "resourceIdPatterns": [
             "tenant/*/workspace/*/session/*",
             "tenant/*/workspace/*/external/*",
             "tenant/*/workspace/*/audit/*"
           ],
-          "requiredCapabilities": ["memory.write"],
+          "requiredCapabilities": [
+            "memory.write"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -237,7 +358,10 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["memory", "write"]
+            "tags": [
+              "memory",
+              "write"
+            ]
           }
         },
         {
@@ -247,15 +371,34 @@
           "effect": "require_approval",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["mutate-memory", "approve"],
-          "resourceClasses": ["memory-namespace"],
-          "resourceIdPatterns": ["tenant/*/workspace/*/user/*", "tenant/*/workspace/*/shared/*"],
-          "requiredCapabilities": ["memory.promote", "memory.promote.review"],
+          "actionClasses": [
+            "mutate-memory",
+            "approve"
+          ],
+          "resourceClasses": [
+            "memory-namespace"
+          ],
+          "resourceIdPatterns": [
+            "tenant/*/workspace/*/user/*",
+            "tenant/*/workspace/*/shared/*"
+          ],
+          "requiredCapabilities": [
+            "memory.promote",
+            "memory.promote.review"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -263,7 +406,11 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["memory", "promotion", "approval"]
+            "tags": [
+              "memory",
+              "promotion",
+              "approval"
+            ]
           }
         },
         {
@@ -273,15 +420,31 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["read"],
-          "resourceClasses": ["tool-endpoint"],
-          "resourceIdPatterns": ["tool:*"],
-          "requiredCapabilities": ["tool.read"],
+          "actionClasses": [
+            "read"
+          ],
+          "resourceClasses": [
+            "tool-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "tool:*"
+          ],
+          "requiredCapabilities": [
+            "tool.read"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -290,7 +453,10 @@
           },
           "metadata": {
             "highRiskCoverage": false,
-            "tags": ["intent", "read-only"]
+            "tags": [
+              "intent",
+              "read-only"
+            ]
           }
         },
         {
@@ -300,14 +466,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["read"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:gmail"],
+          "actionClasses": [
+            "read"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:gmail"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -317,7 +497,12 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "gmail", "read-only"]
+            "tags": [
+              "integrations",
+              "google",
+              "gmail",
+              "read-only"
+            ]
           }
         },
         {
@@ -327,14 +512,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service"],
-            "callerIds": ["service:orchestrator-service"],
-            "actorIds": ["service:orchestrator-service"]
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": [
+              "service:orchestrator-service"
+            ]
           },
-          "actionClasses": ["read"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:gmail"],
+          "actionClasses": [
+            "read"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:gmail"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": false,
@@ -344,7 +543,12 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "gmail", "execution-phase"]
+            "tags": [
+              "integrations",
+              "google",
+              "gmail",
+              "execution-phase"
+            ]
           }
         },
         {
@@ -354,14 +558,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:api-gateway"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:api-gateway"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["read"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:*"],
+          "actionClasses": [
+            "read"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:*"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -371,24 +589,43 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "gmail", "api-gateway"]
+            "tags": [
+              "integrations",
+              "google",
+              "gmail",
+              "api-gateway"
+            ]
           }
         },
         {
           "ruleId": "allow-orchestrator-write-google-gmail-draft",
-          "description": "Allow orchestrator to perform policy-scoped Gmail draft write actions (compose draft, reply draft). Drafts are not sent — they are internal mailbox mutations.",
+          "description": "Allow orchestrator to perform policy-scoped Gmail draft write actions (compose draft, reply draft). Drafts are not sent \u2014 they are internal mailbox mutations.",
           "priority": 680,
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["write"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:gmail"],
+          "actionClasses": [
+            "write"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:gmail"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -398,7 +635,13 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "gmail", "write", "draft"]
+            "tags": [
+              "integrations",
+              "google",
+              "gmail",
+              "write",
+              "draft"
+            ]
           }
         },
         {
@@ -408,14 +651,28 @@
           "effect": "require_approval",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["external-side-effect"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:gmail"],
+          "actionClasses": [
+            "external-side-effect"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:gmail"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -424,7 +681,13 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "gmail", "send", "approval"]
+            "tags": [
+              "integrations",
+              "google",
+              "gmail",
+              "send",
+              "approval"
+            ]
           }
         },
         {
@@ -434,14 +697,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["write"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:gmail"],
+          "actionClasses": [
+            "write"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:gmail"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -451,7 +728,13 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "gmail", "write", "mailbox"]
+            "tags": [
+              "integrations",
+              "google",
+              "gmail",
+              "write",
+              "mailbox"
+            ]
           }
         },
         {
@@ -461,14 +744,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:api-gateway"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:api-gateway"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["write"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:*"],
+          "actionClasses": [
+            "write"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:*"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -478,7 +775,13 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "gmail", "write", "api-gateway"]
+            "tags": [
+              "integrations",
+              "google",
+              "gmail",
+              "write",
+              "api-gateway"
+            ]
           }
         },
         {
@@ -488,14 +791,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:api-gateway"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:api-gateway"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["external-side-effect"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:*"],
+          "actionClasses": [
+            "external-side-effect"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:*"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -505,7 +822,13 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "gmail", "send", "api-gateway"]
+            "tags": [
+              "integrations",
+              "google",
+              "gmail",
+              "send",
+              "api-gateway"
+            ]
           }
         },
         {
@@ -515,14 +838,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service"],
-            "callerIds": ["service:orchestrator-service"],
-            "actorIds": ["service:orchestrator-service"]
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": [
+              "service:orchestrator-service"
+            ]
           },
-          "actionClasses": ["write"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:gmail"],
+          "actionClasses": [
+            "write"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:gmail"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": false,
@@ -532,7 +869,13 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "gmail", "write", "execution-phase"]
+            "tags": [
+              "integrations",
+              "google",
+              "gmail",
+              "write",
+              "execution-phase"
+            ]
           }
         },
         {
@@ -542,14 +885,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service"],
-            "callerIds": ["service:orchestrator-service"],
-            "actorIds": ["service:orchestrator-service"]
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": [
+              "service:orchestrator-service"
+            ]
           },
-          "actionClasses": ["external-side-effect"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:gmail"],
+          "actionClasses": [
+            "external-side-effect"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:gmail"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": false,
@@ -559,7 +916,13 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "gmail", "send", "execution-phase"]
+            "tags": [
+              "integrations",
+              "google",
+              "gmail",
+              "send",
+              "execution-phase"
+            ]
           }
         },
         {
@@ -569,14 +932,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["read"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:calendar"],
+          "actionClasses": [
+            "read"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:calendar"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -586,7 +963,12 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "calendar", "read-only"]
+            "tags": [
+              "integrations",
+              "google",
+              "calendar",
+              "read-only"
+            ]
           }
         },
         {
@@ -596,14 +978,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service"],
-            "callerIds": ["service:orchestrator-service"],
-            "actorIds": ["service:orchestrator-service"]
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": [
+              "service:orchestrator-service"
+            ]
           },
-          "actionClasses": ["read"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:calendar"],
+          "actionClasses": [
+            "read"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:calendar"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": false,
@@ -613,7 +1009,12 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "calendar", "execution-phase"]
+            "tags": [
+              "integrations",
+              "google",
+              "calendar",
+              "execution-phase"
+            ]
           }
         },
         {
@@ -623,14 +1024,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:api-gateway"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:api-gateway"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["read"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:*"],
+          "actionClasses": [
+            "read"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:*"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -640,7 +1055,12 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "calendar", "api-gateway"]
+            "tags": [
+              "integrations",
+              "google",
+              "calendar",
+              "api-gateway"
+            ]
           }
         },
         {
@@ -650,14 +1070,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["write"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:calendar"],
+          "actionClasses": [
+            "write"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:calendar"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -667,7 +1101,12 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "calendar", "write"]
+            "tags": [
+              "integrations",
+              "google",
+              "calendar",
+              "write"
+            ]
           }
         },
         {
@@ -677,14 +1116,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["external-side-effect"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:calendar"],
+          "actionClasses": [
+            "external-side-effect"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:calendar"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -694,7 +1147,13 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "calendar", "write", "attendees"]
+            "tags": [
+              "integrations",
+              "google",
+              "calendar",
+              "write",
+              "attendees"
+            ]
           }
         },
         {
@@ -704,14 +1163,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:api-gateway"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:api-gateway"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["write"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:*"],
+          "actionClasses": [
+            "write"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:*"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -721,7 +1194,13 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "calendar", "write", "api-gateway"]
+            "tags": [
+              "integrations",
+              "google",
+              "calendar",
+              "write",
+              "api-gateway"
+            ]
           }
         },
         {
@@ -731,14 +1210,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:api-gateway"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:api-gateway"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["external-side-effect"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:*"],
+          "actionClasses": [
+            "external-side-effect"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:*"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -748,7 +1241,14 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "calendar", "write", "attendees", "api-gateway"]
+            "tags": [
+              "integrations",
+              "google",
+              "calendar",
+              "write",
+              "attendees",
+              "api-gateway"
+            ]
           }
         },
         {
@@ -758,14 +1258,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service"],
-            "callerIds": ["service:orchestrator-service"],
-            "actorIds": ["service:orchestrator-service"]
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": [
+              "service:orchestrator-service"
+            ]
           },
-          "actionClasses": ["write"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:calendar"],
+          "actionClasses": [
+            "write"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:calendar"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": false,
@@ -775,7 +1289,13 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "calendar", "write", "execution-phase"]
+            "tags": [
+              "integrations",
+              "google",
+              "calendar",
+              "write",
+              "execution-phase"
+            ]
           }
         },
         {
@@ -785,14 +1305,28 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service"],
-            "callerIds": ["service:orchestrator-service"],
-            "actorIds": ["service:orchestrator-service"]
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": [
+              "service:orchestrator-service"
+            ]
           },
-          "actionClasses": ["external-side-effect"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:calendar"],
+          "actionClasses": [
+            "external-side-effect"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:calendar"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": false,
@@ -802,7 +1336,14 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "calendar", "write", "attendees", "execution-phase"]
+            "tags": [
+              "integrations",
+              "google",
+              "calendar",
+              "write",
+              "attendees",
+              "execution-phase"
+            ]
           }
         },
         {
@@ -812,14 +1353,28 @@
           "effect": "require_approval",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["external-side-effect"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:calendar"],
+          "actionClasses": [
+            "external-side-effect"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:calendar"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -828,7 +1383,14 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "calendar", "write", "attendees", "approval"]
+            "tags": [
+              "integrations",
+              "google",
+              "calendar",
+              "write",
+              "attendees",
+              "approval"
+            ]
           }
         },
         {
@@ -838,15 +1400,31 @@
           "effect": "require_approval",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["write"],
-          "resourceClasses": ["service-endpoint"],
-          "resourceIdPatterns": ["integration:google:calendar"],
-          "requiredCapabilities": ["integration.google.capability.calendar.delete_event"],
+          "actionClasses": [
+            "write"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:google:calendar"
+          ],
+          "requiredCapabilities": [
+            "integration.google.capability.calendar.delete_event"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -854,7 +1432,13 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["integrations", "google", "calendar", "delete", "approval"]
+            "tags": [
+              "integrations",
+              "google",
+              "calendar",
+              "delete",
+              "approval"
+            ]
           }
         },
         {
@@ -864,13 +1448,25 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["read"],
-          "resourceClasses": ["filesystem-zone", "tool-endpoint"],
+          "actionClasses": [
+            "read"
+          ],
+          "resourceClasses": [
+            "filesystem-zone",
+            "tool-endpoint"
+          ],
           "resourceIdPatterns": [
             "filesystem:workspace",
             "tool:fs-read-file",
@@ -882,7 +1478,9 @@
             "tool.fs-stat",
             "tool.fs-search-files"
           ],
-          "requiredCapabilities": ["filesystem.read"],
+          "requiredCapabilities": [
+            "filesystem.read"
+          ],
           "conditions": {
             "requireTenantMatch": false,
             "requireWorkspaceMatch": false,
@@ -891,7 +1489,12 @@
           },
           "metadata": {
             "highRiskCoverage": false,
-            "tags": ["tooling", "filesystem", "read-only", "fs1"]
+            "tags": [
+              "tooling",
+              "filesystem",
+              "read-only",
+              "fs1"
+            ]
           }
         },
         {
@@ -901,15 +1504,33 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["read"],
-          "resourceClasses": ["filesystem-zone", "tool-endpoint"],
-          "resourceIdPatterns": ["filesystem:*", "tool:file-read", "tool.local-file-read"],
-          "requiredCapabilities": ["filesystem.read"],
+          "actionClasses": [
+            "read"
+          ],
+          "resourceClasses": [
+            "filesystem-zone",
+            "tool-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "filesystem:*",
+            "tool:file-read",
+            "tool.local-file-read"
+          ],
+          "requiredCapabilities": [
+            "filesystem.read"
+          ],
           "conditions": {
             "requireTenantMatch": false,
             "requireWorkspaceMatch": false,
@@ -918,7 +1539,11 @@
           },
           "metadata": {
             "highRiskCoverage": false,
-            "tags": ["tooling", "filesystem", "read-only"]
+            "tags": [
+              "tooling",
+              "filesystem",
+              "read-only"
+            ]
           }
         },
         {
@@ -928,13 +1553,26 @@
           "effect": "require_approval",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["write", "access-filesystem"],
-          "resourceClasses": ["filesystem-zone", "tool-endpoint"],
+          "actionClasses": [
+            "write",
+            "access-filesystem"
+          ],
+          "resourceClasses": [
+            "filesystem-zone",
+            "tool-endpoint"
+          ],
           "resourceIdPatterns": [
             "filesystem:workspace-write",
             "tool:file-write",
@@ -961,7 +1599,12 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["tooling", "filesystem", "write", "approval"]
+            "tags": [
+              "tooling",
+              "filesystem",
+              "write",
+              "approval"
+            ]
           }
         },
         {
@@ -971,15 +1614,34 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["access-network", "read"],
-          "resourceClasses": ["network-zone", "tool-endpoint"],
-          "resourceIdPatterns": ["network:egress", "tool:http-get", "tool.http-fetch"],
-          "requiredCapabilities": ["network.fetch"],
+          "actionClasses": [
+            "access-network",
+            "read"
+          ],
+          "resourceClasses": [
+            "network-zone",
+            "tool-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "network:egress",
+            "tool:http-get",
+            "tool.http-fetch"
+          ],
+          "requiredCapabilities": [
+            "network.fetch"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -988,7 +1650,11 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["tooling", "network", "read-only"]
+            "tags": [
+              "tooling",
+              "network",
+              "read-only"
+            ]
           }
         },
         {
@@ -998,14 +1664,31 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["access-network", "read"],
-          "resourceClasses": ["network-zone", "tool-endpoint"],
-          "resourceIdPatterns": ["network:web-search", "tool:web-search", "tool.web-search"],
+          "actionClasses": [
+            "access-network",
+            "read"
+          ],
+          "resourceClasses": [
+            "network-zone",
+            "tool-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "network:web-search",
+            "tool:web-search",
+            "tool.web-search"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -1015,7 +1698,11 @@
           },
           "metadata": {
             "highRiskCoverage": false,
-            "tags": ["tooling", "search", "read-only"]
+            "tags": [
+              "tooling",
+              "search",
+              "read-only"
+            ]
           }
         },
         {
@@ -1025,15 +1712,36 @@
           "effect": "require_approval",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent", "service"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["execute", "external-side-effect"],
-          "resourceClasses": ["tool-endpoint", "filesystem-zone", "network-zone"],
-          "resourceIdPatterns": ["tool:*", "filesystem:*", "network:*"],
-          "requiredCapabilities": ["shell.execute"],
+          "actionClasses": [
+            "execute",
+            "external-side-effect"
+          ],
+          "resourceClasses": [
+            "tool-endpoint",
+            "filesystem-zone",
+            "network-zone"
+          ],
+          "resourceIdPatterns": [
+            "tool:*",
+            "filesystem:*",
+            "network:*"
+          ],
+          "requiredCapabilities": [
+            "shell.execute"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -1041,7 +1749,11 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["tooling", "shell", "approval"]
+            "tags": [
+              "tooling",
+              "shell",
+              "approval"
+            ]
           }
         },
         {
@@ -1051,15 +1763,33 @@
           "effect": "require_approval",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["mutate-memory"],
-          "resourceClasses": ["memory-namespace", "tool-endpoint"],
-          "resourceIdPatterns": ["memory:*", "tool:memory-write", "tool.memory-note-write"],
-          "requiredCapabilities": ["memory.write"],
+          "actionClasses": [
+            "mutate-memory"
+          ],
+          "resourceClasses": [
+            "memory-namespace",
+            "tool-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "memory:*",
+            "tool:memory-write",
+            "tool.memory-note-write"
+          ],
+          "requiredCapabilities": [
+            "memory.write"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -1067,7 +1797,11 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["tooling", "memory", "approval"]
+            "tags": [
+              "tooling",
+              "memory",
+              "approval"
+            ]
           }
         },
         {
@@ -1077,15 +1811,39 @@
           "effect": "require_approval",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["human_user", "agent"],
-            "callerIds": ["service:orchestrator-service"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["external-side-effect", "destructive-action"],
-          "resourceClasses": ["tool-endpoint", "network-zone", "filesystem-zone", "execution-node", "secret-reference"],
-          "resourceIdPatterns": ["tool:*", "network:*", "filesystem:*", "node:*", "secret:*"],
-          "requiredCapabilities": ["tool.invoke"],
+          "actionClasses": [
+            "external-side-effect",
+            "destructive-action"
+          ],
+          "resourceClasses": [
+            "tool-endpoint",
+            "network-zone",
+            "filesystem-zone",
+            "execution-node",
+            "secret-reference"
+          ],
+          "resourceIdPatterns": [
+            "tool:*",
+            "network:*",
+            "filesystem:*",
+            "node:*",
+            "secret:*"
+          ],
+          "requiredCapabilities": [
+            "tool.invoke"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -1093,7 +1851,99 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["intent", "approval", "high-risk"]
+            "tags": [
+              "intent",
+              "approval",
+              "high-risk"
+            ]
+          }
+        },
+        {
+          "ruleId": "allow-orchestrator-mcp-read-tools",
+          "description": "Allow read-only MCP tools (operator-declared) without approval.",
+          "priority": 762,
+          "effect": "allow",
+          "enabled": true,
+          "selectors": {
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": []
+          },
+          "actionClasses": [
+            "read"
+          ],
+          "resourceClasses": [
+            "tool-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "tool:mcp:*",
+            "mcp:*"
+          ],
+          "requiredCapabilities": [],
+          "conditions": {
+            "requireTenantMatch": true,
+            "requireWorkspaceMatch": true,
+            "allowSkipApproval": false,
+            "maxRiskLevel": "medium"
+          },
+          "metadata": {
+            "highRiskCoverage": false,
+            "tags": [
+              "mcp",
+              "tooling"
+            ]
+          }
+        },
+        {
+          "ruleId": "require-approval-orchestrator-mcp-execute-tools",
+          "description": "MCP tools that are not declared read-only run an external side effect and require approval by default.",
+          "priority": 763,
+          "effect": "require_approval",
+          "enabled": true,
+          "selectors": {
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": []
+          },
+          "actionClasses": [
+            "execute"
+          ],
+          "resourceClasses": [
+            "tool-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "tool:mcp:*",
+            "mcp:*"
+          ],
+          "requiredCapabilities": [],
+          "conditions": {
+            "requireTenantMatch": true,
+            "requireWorkspaceMatch": true,
+            "allowSkipApproval": false
+          },
+          "metadata": {
+            "highRiskCoverage": true,
+            "tags": [
+              "mcp",
+              "tooling"
+            ]
           }
         }
       ]
@@ -1111,15 +1961,30 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service", "agent"],
-            "callerIds": ["service:execution-manager"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service",
+              "agent"
+            ],
+            "callerIds": [
+              "service:execution-manager"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["execute"],
-          "resourceClasses": ["execution-node"],
-          "resourceIdPatterns": ["node:*"],
-          "requiredCapabilities": ["node.execute"],
+          "actionClasses": [
+            "execute"
+          ],
+          "resourceClasses": [
+            "execution-node"
+          ],
+          "resourceIdPatterns": [
+            "node:*"
+          ],
+          "requiredCapabilities": [
+            "node.execute"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -1128,7 +1993,9 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["execution"]
+            "tags": [
+              "execution"
+            ]
           }
         },
         {
@@ -1138,14 +2005,33 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service", "human_user", "agent"],
-            "callerIds": ["service:execution-manager"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service",
+              "human_user",
+              "agent"
+            ],
+            "callerIds": [
+              "service:execution-manager"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["access-network", "read", "execute"],
-          "resourceClasses": ["network-zone", "tool-endpoint"],
-          "resourceIdPatterns": ["network:web-search", "tool:web-search", "tool.web-search"],
+          "actionClasses": [
+            "access-network",
+            "read",
+            "execute"
+          ],
+          "resourceClasses": [
+            "network-zone",
+            "tool-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "network:web-search",
+            "tool:web-search",
+            "tool.web-search"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": true,
@@ -1155,7 +2041,11 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["execution", "network", "web-search"]
+            "tags": [
+              "execution",
+              "network",
+              "web-search"
+            ]
           }
         },
         {
@@ -1165,14 +2055,33 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service"],
-            "callerIds": ["service:orchestrator-service"],
-            "actorIds": ["service:orchestrator-service"]
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": [
+              "service:orchestrator-service"
+            ]
           },
-          "actionClasses": ["access-network", "read", "execute"],
-          "resourceClasses": ["network-zone", "tool-endpoint"],
-          "resourceIdPatterns": ["network:web-search", "tool:web-search", "tool.web-search"],
+          "actionClasses": [
+            "access-network",
+            "read",
+            "execute"
+          ],
+          "resourceClasses": [
+            "network-zone",
+            "tool-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "network:web-search",
+            "tool:web-search",
+            "tool.web-search"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": false,
@@ -1182,7 +2091,12 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["execution", "network", "web-search", "delegated"]
+            "tags": [
+              "execution",
+              "network",
+              "web-search",
+              "delegated"
+            ]
           }
         },
         {
@@ -1192,14 +2106,33 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service"],
-            "callerIds": ["service:orchestrator-service"],
-            "actorIds": ["service:orchestrator-service"]
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": [
+              "service:orchestrator-service"
+            ]
           },
-          "actionClasses": ["access-network", "read", "execute"],
-          "resourceClasses": ["network-zone", "tool-endpoint"],
-          "resourceIdPatterns": ["network:egress", "tool:http-get", "tool.http-fetch"],
+          "actionClasses": [
+            "access-network",
+            "read",
+            "execute"
+          ],
+          "resourceClasses": [
+            "network-zone",
+            "tool-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "network:egress",
+            "tool:http-get",
+            "tool.http-fetch"
+          ],
           "requiredCapabilities": [],
           "conditions": {
             "requireTenantMatch": false,
@@ -1209,7 +2142,12 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["execution", "network", "egress", "delegated"]
+            "tags": [
+              "execution",
+              "network",
+              "egress",
+              "delegated"
+            ]
           }
         },
         {
@@ -1219,15 +2157,39 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service"],
-            "callerIds": ["service:orchestrator-service"],
-            "actorIds": ["service:orchestrator-service"]
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": [
+              "service:orchestrator-service"
+            ]
           },
-          "actionClasses": ["execute", "external-side-effect"],
-          "resourceClasses": ["tool-endpoint", "execution-node", "filesystem-zone", "network-zone"],
-          "resourceIdPatterns": ["tool:shell-command", "tool.shell-command", "node:*", "filesystem:*", "network:*"],
-          "requiredCapabilities": ["shell.execute"],
+          "actionClasses": [
+            "execute",
+            "external-side-effect"
+          ],
+          "resourceClasses": [
+            "tool-endpoint",
+            "execution-node",
+            "filesystem-zone",
+            "network-zone"
+          ],
+          "resourceIdPatterns": [
+            "tool:shell-command",
+            "tool.shell-command",
+            "node:*",
+            "filesystem:*",
+            "network:*"
+          ],
+          "requiredCapabilities": [
+            "shell.execute"
+          ],
           "conditions": {
             "requireTenantMatch": false,
             "requireWorkspaceMatch": false,
@@ -1236,7 +2198,11 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["execution", "shell", "approved"]
+            "tags": [
+              "execution",
+              "shell",
+              "approved"
+            ]
           }
         },
         {
@@ -1246,13 +2212,29 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service"],
-            "callerIds": ["service:orchestrator-service"],
-            "actorIds": ["service:orchestrator-service"]
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": [
+              "service:orchestrator-service"
+            ]
           },
-          "actionClasses": ["access-filesystem", "write", "read", "execute"],
-          "resourceClasses": ["filesystem-zone", "tool-endpoint"],
+          "actionClasses": [
+            "access-filesystem",
+            "write",
+            "read",
+            "execute"
+          ],
+          "resourceClasses": [
+            "filesystem-zone",
+            "tool-endpoint"
+          ],
           "resourceIdPatterns": [
             "filesystem:*",
             "filesystem:workspace-write",
@@ -1280,7 +2262,11 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["execution", "filesystem", "delegated"]
+            "tags": [
+              "execution",
+              "filesystem",
+              "delegated"
+            ]
           }
         },
         {
@@ -1290,13 +2276,27 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service"],
-            "callerIds": ["service:orchestrator-service"],
-            "actorIds": ["service:orchestrator-service"]
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": [
+              "service:orchestrator-service"
+            ]
           },
-          "actionClasses": ["read", "execute"],
-          "resourceClasses": ["filesystem-zone", "tool-endpoint"],
+          "actionClasses": [
+            "read",
+            "execute"
+          ],
+          "resourceClasses": [
+            "filesystem-zone",
+            "tool-endpoint"
+          ],
           "resourceIdPatterns": [
             "filesystem:workspace",
             "tool:fs-read-file",
@@ -1317,7 +2317,13 @@
           },
           "metadata": {
             "highRiskCoverage": false,
-            "tags": ["execution", "filesystem", "read-only", "fs1", "delegated"]
+            "tags": [
+              "execution",
+              "filesystem",
+              "read-only",
+              "fs1",
+              "delegated"
+            ]
           }
         },
         {
@@ -1327,15 +2333,31 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service", "human_user", "agent"],
-            "callerIds": ["service:node-manager"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service",
+              "human_user",
+              "agent"
+            ],
+            "callerIds": [
+              "service:node-manager"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["register"],
-          "resourceClasses": ["execution-node"],
-          "resourceIdPatterns": ["node:*"],
-          "requiredCapabilities": ["node.pair"],
+          "actionClasses": [
+            "register"
+          ],
+          "resourceClasses": [
+            "execution-node"
+          ],
+          "resourceIdPatterns": [
+            "node:*"
+          ],
+          "requiredCapabilities": [
+            "node.pair"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -1344,7 +2366,10 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["node", "pairing"]
+            "tags": [
+              "node",
+              "pairing"
+            ]
           }
         },
         {
@@ -1354,15 +2379,31 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service", "agent", "human_user"],
-            "callerIds": ["service:node-manager"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service",
+              "agent",
+              "human_user"
+            ],
+            "callerIds": [
+              "service:node-manager"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["execute"],
-          "resourceClasses": ["execution-node"],
-          "resourceIdPatterns": ["node:*"],
-          "requiredCapabilities": ["node.execute"],
+          "actionClasses": [
+            "execute"
+          ],
+          "resourceClasses": [
+            "execution-node"
+          ],
+          "resourceIdPatterns": [
+            "node:*"
+          ],
+          "requiredCapabilities": [
+            "node.execute"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -1371,7 +2412,10 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["node", "dispatch"]
+            "tags": [
+              "node",
+              "dispatch"
+            ]
           }
         },
         {
@@ -1381,15 +2425,30 @@
           "effect": "allow",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service"],
-            "actorTypes": ["service", "human_user"],
-            "callerIds": ["service:node-manager"],
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service",
+              "human_user"
+            ],
+            "callerIds": [
+              "service:node-manager"
+            ],
             "actorIds": []
           },
-          "actionClasses": ["administer-policy"],
-          "resourceClasses": ["execution-node"],
-          "resourceIdPatterns": ["node:*"],
-          "requiredCapabilities": ["node.revoke"],
+          "actionClasses": [
+            "administer-policy"
+          ],
+          "resourceClasses": [
+            "execution-node"
+          ],
+          "resourceIdPatterns": [
+            "node:*"
+          ],
+          "requiredCapabilities": [
+            "node.revoke"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -1397,7 +2456,10 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["node", "containment"]
+            "tags": [
+              "node",
+              "containment"
+            ]
           }
         },
         {
@@ -1407,15 +2469,26 @@
           "effect": "require_approval",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["service", "plugin"],
+            "callerTypes": [
+              "service",
+              "plugin"
+            ],
             "actorTypes": [],
             "callerIds": [],
             "actorIds": []
           },
-          "actionClasses": ["access-secret"],
-          "resourceClasses": ["secret-reference"],
-          "resourceIdPatterns": ["secret:*"],
-          "requiredCapabilities": ["secret.read"],
+          "actionClasses": [
+            "access-secret"
+          ],
+          "resourceClasses": [
+            "secret-reference"
+          ],
+          "resourceIdPatterns": [
+            "secret:*"
+          ],
+          "requiredCapabilities": [
+            "secret.read"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -1423,7 +2496,10 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["secret", "approval"]
+            "tags": [
+              "secret",
+              "approval"
+            ]
           }
         },
         {
@@ -1433,15 +2509,25 @@
           "effect": "require_approval",
           "enabled": true,
           "selectors": {
-            "callerTypes": ["plugin"],
+            "callerTypes": [
+              "plugin"
+            ],
             "actorTypes": [],
             "callerIds": [],
             "actorIds": []
           },
-          "actionClasses": ["register"],
-          "resourceClasses": ["plugin-capability"],
-          "resourceIdPatterns": ["plugin-capability:*"],
-          "requiredCapabilities": ["plugin.register-capability"],
+          "actionClasses": [
+            "register"
+          ],
+          "resourceClasses": [
+            "plugin-capability"
+          ],
+          "resourceIdPatterns": [
+            "plugin-capability:*"
+          ],
+          "requiredCapabilities": [
+            "plugin.register-capability"
+          ],
           "conditions": {
             "requireTenantMatch": true,
             "requireWorkspaceMatch": true,
@@ -1449,7 +2535,56 @@
           },
           "metadata": {
             "highRiskCoverage": true,
-            "tags": ["plugin", "approval"]
+            "tags": [
+              "plugin",
+              "approval"
+            ]
+          }
+        },
+        {
+          "ruleId": "allow-execution-phase-mcp-via-orchestrator",
+          "description": "Allow execution-phase MCP tool calls when the orchestrator is caller and actor during delegated execution.",
+          "priority": 801,
+          "effect": "allow",
+          "enabled": true,
+          "selectors": {
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": [
+              "service:orchestrator-service"
+            ]
+          },
+          "actionClasses": [
+            "read",
+            "execute"
+          ],
+          "resourceClasses": [
+            "tool-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "tool:mcp:*",
+            "mcp:*"
+          ],
+          "requiredCapabilities": [],
+          "conditions": {
+            "requireTenantMatch": false,
+            "requireWorkspaceMatch": false,
+            "allowSkipApproval": false,
+            "maxRiskLevel": "high"
+          },
+          "metadata": {
+            "highRiskCoverage": true,
+            "tags": [
+              "mcp",
+              "tooling"
+            ]
           }
         }
       ]
