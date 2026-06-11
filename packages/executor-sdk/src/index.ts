@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomUUID, sign as cryptoSign, verify as cryptoVerify } from "node:crypto";
 
 import {
   approvedIntentArtifactSchema,
@@ -17,6 +17,36 @@ export interface IntentValidationResult {
   ok: boolean;
   code?: string;
   message?: string;
+}
+
+export type SignatureAlgorithm = "hmac-sha256" | "ecdsa-p256-sha256";
+
+/**
+ * Asymmetric signing (H6): the orchestrator/approval-service sign with a private
+ * key; verifiers (execution-manager, node-agent) hold only the public key. This
+ * removes the shared-secret requirement of HMAC, where every verifier could also
+ * forge. Provided additively — HMAC remains the default and is unchanged.
+ *
+ * Map keyId -> PEM public key (SPKI) for verification, or PEM private key (PKCS8)
+ * for signing.
+ */
+export type AsymmetricKeyMap = Record<string, string>;
+
+function ecdsaSign(payload: string, privateKeyPem: string): string {
+  return cryptoSign("sha256", Buffer.from(payload, "utf8"), privateKeyPem).toString("base64");
+}
+
+function ecdsaVerify(payload: string, signatureB64: string, publicKeyPem: string): boolean {
+  try {
+    return cryptoVerify(
+      "sha256",
+      Buffer.from(payload, "utf8"),
+      publicKeyPem,
+      Buffer.from(signatureB64, "base64")
+    );
+  } catch {
+    return false;
+  }
 }
 
 function intentSigningPayload(input: {
@@ -83,6 +113,57 @@ export function signApprovedIntentArtifact(
   });
 }
 
+/** Sign an approved artifact with an ECDSA P-256 private key (PKCS8 PEM). */
+export function signApprovedIntentArtifactEcdsa(
+  artifactWithoutSignature: Omit<ApprovedIntentArtifact, "signature">,
+  signing: { keyId: string; privateKeyPem: string }
+): ApprovedIntentArtifact {
+  const payload = artifactSigningPayload({
+    intentId: artifactWithoutSignature.intentId,
+    intentPayloadHash: artifactWithoutSignature.intentPayloadHash,
+    expiresAt: artifactWithoutSignature.expiresAt,
+    approvalState: artifactWithoutSignature.approvalState,
+    policyDecisionId: artifactWithoutSignature.policyDecisionId,
+    nonce: artifactWithoutSignature.nonce,
+    tokenVersion: artifactWithoutSignature.tokenVersion
+  });
+  return approvedIntentArtifactSchema.parse({
+    ...artifactWithoutSignature,
+    signature: {
+      algorithm: "ecdsa-p256-sha256",
+      keyId: signing.keyId,
+      value: ecdsaSign(payload, signing.privateKeyPem)
+    }
+  });
+}
+
+/** Sign an execution intent with an ECDSA P-256 private key (PKCS8 PEM). */
+export function signExecutionIntentEcdsa(
+  intent: Omit<ExecutionIntent, "integrity">,
+  signing: { keyId: string; privateKeyPem: string; signedAt?: string }
+): ExecutionIntent {
+  const signedAt = signing.signedAt ?? new Date().toISOString();
+  const payload = intentSigningPayload({
+    intentId: intent.intentId,
+    intentVersion: intent.intentVersion,
+    payloadHash: intent.payloadHash,
+    expiresAt: intent.snapshot.expiresAt,
+    idempotencyKey: intent.snapshot.idempotencyKey,
+    traceId: intent.snapshot.trace.traceId,
+    tokenVersion: "1.0"
+  });
+  return executionIntentSchema.parse({
+    ...intent,
+    integrity: {
+      algorithm: "ecdsa-p256-sha256",
+      keyId: signing.keyId,
+      value: ecdsaSign(payload, signing.privateKeyPem),
+      signedAt,
+      tokenVersion: "1.0"
+    }
+  });
+}
+
 export function signExecutionIntent(
   intent: Omit<ExecutionIntent, "integrity">,
   signing: { keyId: string; secret: string; signedAt?: string }
@@ -112,13 +193,10 @@ export function signExecutionIntent(
 
 export function verifyExecutionIntentSignature(
   intent: ExecutionIntent,
-  verificationSecretsByKeyId: Record<string, string>
+  verificationSecretsByKeyId: Record<string, string>,
+  asymmetricPublicKeysByKeyId?: AsymmetricKeyMap
 ): IntentValidationResult {
   const keyId = intent.integrity.keyId;
-  const secret = verificationSecretsByKeyId[keyId];
-  if (!secret) {
-    return { ok: false, code: "INTENT_SIGNING_KEY_UNKNOWN", message: `Unknown intent signing key id ${keyId}` };
-  }
   const payload = intentSigningPayload({
     intentId: intent.intentId,
     intentVersion: intent.intentVersion,
@@ -128,6 +206,20 @@ export function verifyExecutionIntentSignature(
     traceId: intent.snapshot.trace.traceId,
     tokenVersion: intent.integrity.tokenVersion
   });
+  if (intent.integrity.algorithm === "ecdsa-p256-sha256") {
+    const publicKey = asymmetricPublicKeysByKeyId?.[keyId];
+    if (!publicKey) {
+      return { ok: false, code: "INTENT_SIGNING_KEY_UNKNOWN", message: `Unknown intent signing key id ${keyId}` };
+    }
+    if (!ecdsaVerify(payload, intent.integrity.value, publicKey)) {
+      return { ok: false, code: "INTENT_SIGNATURE_INVALID", message: "Intent signature verification failed" };
+    }
+    return { ok: true };
+  }
+  const secret = verificationSecretsByKeyId[keyId];
+  if (!secret) {
+    return { ok: false, code: "INTENT_SIGNING_KEY_UNKNOWN", message: `Unknown intent signing key id ${keyId}` };
+  }
   const expected = createHmac("sha256", secret).update(payload, "utf8").digest("hex");
   if (expected !== intent.integrity.value) {
     return { ok: false, code: "INTENT_SIGNATURE_INVALID", message: "Intent signature verification failed" };
@@ -137,7 +229,8 @@ export function verifyExecutionIntentSignature(
 
 export function verifyApprovedIntentArtifact(
   artifact: ApprovedIntentArtifact,
-  verificationSecretsByKeyId: Record<string, string>
+  verificationSecretsByKeyId: Record<string, string>,
+  asymmetricPublicKeysByKeyId?: AsymmetricKeyMap
 ): IntentValidationResult {
   const parsed = approvedIntentArtifactSchema.safeParse(artifact);
   if (!parsed.success) {
@@ -148,10 +241,6 @@ export function verifyApprovedIntentArtifact(
     };
   }
   const keyId = artifact.signature.keyId;
-  const secret = verificationSecretsByKeyId[keyId];
-  if (!secret) {
-    return { ok: false, code: "ARTIFACT_SIGNING_KEY_UNKNOWN", message: `Unknown signing key id ${keyId}` };
-  }
   const payload = artifactSigningPayload({
     intentId: artifact.intentId,
     intentPayloadHash: artifact.intentPayloadHash,
@@ -161,6 +250,20 @@ export function verifyApprovedIntentArtifact(
     nonce: artifact.nonce,
     tokenVersion: artifact.tokenVersion
   });
+  if (artifact.signature.algorithm === "ecdsa-p256-sha256") {
+    const publicKey = asymmetricPublicKeysByKeyId?.[keyId];
+    if (!publicKey) {
+      return { ok: false, code: "ARTIFACT_SIGNING_KEY_UNKNOWN", message: `Unknown signing key id ${keyId}` };
+    }
+    if (!ecdsaVerify(payload, artifact.signature.value, publicKey)) {
+      return { ok: false, code: "ARTIFACT_SIGNATURE_INVALID", message: "Artifact signature verification failed" };
+    }
+    return { ok: true };
+  }
+  const secret = verificationSecretsByKeyId[keyId];
+  if (!secret) {
+    return { ok: false, code: "ARTIFACT_SIGNING_KEY_UNKNOWN", message: `Unknown signing key id ${keyId}` };
+  }
   const expected = createHmac("sha256", secret).update(payload, "utf8").digest("hex");
   if (expected !== artifact.signature.value) {
     return { ok: false, code: "ARTIFACT_SIGNATURE_INVALID", message: "Artifact signature verification failed" };
@@ -181,6 +284,10 @@ export function validateExecutionAuthorization(input: {
   artifact: unknown;
   verificationSecretsByKeyId: Record<string, string>;
   intentVerificationSecretsByKeyId?: Record<string, string>;
+  /** ECDSA public keys (keyId -> PEM) for verifying asymmetric artifact signatures. */
+  asymmetricPublicKeysByKeyId?: AsymmetricKeyMap;
+  /** ECDSA public keys (keyId -> PEM) for verifying asymmetric intent signatures. */
+  intentAsymmetricPublicKeysByKeyId?: AsymmetricKeyMap;
   now?: Date;
   consumedArtifactIds?: ReadonlyConsumedSetLike;
   consumedArtifactNonces?: ReadonlyConsumedSetLike;
@@ -226,13 +333,18 @@ export function validateExecutionAuthorization(input: {
 
   const intentSignatureVerification = verifyExecutionIntentSignature(
     intent,
-    input.intentVerificationSecretsByKeyId ?? input.verificationSecretsByKeyId
+    input.intentVerificationSecretsByKeyId ?? input.verificationSecretsByKeyId,
+    input.intentAsymmetricPublicKeysByKeyId ?? input.asymmetricPublicKeysByKeyId
   );
   if (!intentSignatureVerification.ok) {
     return intentSignatureVerification;
   }
 
-  const signatureVerification = verifyApprovedIntentArtifact(artifact, input.verificationSecretsByKeyId);
+  const signatureVerification = verifyApprovedIntentArtifact(
+    artifact,
+    input.verificationSecretsByKeyId,
+    input.asymmetricPublicKeysByKeyId
+  );
   if (!signatureVerification.ok) {
     return signatureVerification;
   }
