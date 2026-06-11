@@ -4,12 +4,16 @@ import {
   CONTRACT_SCHEMA_VERSION,
   approvedIntentArtifactSchema,
   actionClassSchema,
+  agentRunRecordSchema,
   executionIntentSchema,
   type MemoryContextCandidatesResponse,
   policyResourceReferenceSchema,
   toolManifestSchema,
-  resolvedPrincipalContextSchema
+  resolvedPrincipalContextSchema,
+  type AgentRunRecord,
+  type ApprovedIntentArtifact
 } from "@manasvi/contracts";
+import { validateExecutionAuthorization } from "@manasvi/executor-sdk";
 import {
   InternalTokenService,
   PrincipalResolver,
@@ -33,6 +37,7 @@ import { z } from "zod";
 
 import { loadOrchestratorServiceConfig } from "./config.js";
 import { AdapterBackedPlannerProvider, GovernedAgentRuntime } from "./agent-runtime.js";
+import { DurableAgentRunStore } from "./agent-run-store.js";
 import { InMemoryPendingClarificationStore } from "./clarification.js";
 import { resolveIngressEventSessionId } from "./ingress-event-session.js";
 import { buildExecutionIntentFromPolicy } from "./intent-planner.js";
@@ -180,6 +185,10 @@ async function main(): Promise<void> {
   };
   const deadLetterStore = new InMemoryDeadLetterStore();
   const pendingApprovalByConversation = new Map<string, { messageText: string; approvalRequestId?: string }>();
+  const agentRunStore = new DurableAgentRunStore(
+    config.agentRunStoreFile ? { filePath: config.agentRunStoreFile } : {}
+  );
+  await agentRunStore.load();
   const toCompactJson = (value: unknown): string => {
     try {
       const raw = JSON.stringify(value);
@@ -187,6 +196,290 @@ async function main(): Promise<void> {
     } catch {
       return String(value);
     }
+  };
+  const approvalMetadataFromRun = (run: AgentRunRecord): { approvalRequestId?: string; intentId?: string } => {
+    const latestApprovalObservation = [...run.observations]
+      .reverse()
+      .find((observation) => observation.type === "approval_outcome");
+    return {
+      ...(latestApprovalObservation && typeof latestApprovalObservation.data.approvalRequestId === "string"
+        ? { approvalRequestId: latestApprovalObservation.data.approvalRequestId }
+        : {}),
+      ...(latestApprovalObservation && typeof latestApprovalObservation.data.intentId === "string"
+        ? { intentId: latestApprovalObservation.data.intentId }
+        : {})
+    };
+  };
+
+  const appendTransition = (
+    run: AgentRunRecord,
+    to: AgentRunRecord["state"],
+    reason: string,
+    metadata: Record<string, unknown> = {}
+  ): AgentRunRecord["transitions"][number] => ({
+    at: new Date().toISOString(),
+    from: run.state,
+    to,
+    reason,
+    metadata
+  });
+
+  const createRunObservation = (input: {
+    type: AgentRunRecord["observations"][number]["type"];
+    summary: string;
+    trustClassification: AgentRunRecord["observations"][number]["trustClassification"];
+    data: Record<string, unknown>;
+    trace: AgentRunRecord["trace"];
+  }): AgentRunRecord["observations"][number] => ({
+    observationId: `obs:${randomUUID()}`,
+    type: input.type,
+    summary: input.summary,
+    trustClassification: input.trustClassification,
+    data: input.data,
+    trace: input.trace,
+    createdAt: new Date().toISOString()
+  });
+
+  const persistAwaitingApprovalRun = async (run: AgentRunRecord, conversationKey?: string): Promise<void> => {
+    if (run.outcome.status !== "awaiting_approval") return;
+    const metadata = approvalMetadataFromRun(run);
+    await agentRunStore.persistRun({
+      run,
+      status: "awaiting_approval",
+      ...(conversationKey ? { conversationKey } : {}),
+      ...(metadata.approvalRequestId ? { approvalRequestId: metadata.approvalRequestId } : {}),
+      ...(metadata.intentId ? { pendingIntentId: metadata.intentId } : {})
+    });
+  };
+
+  const resumeAgentRun = async (input: {
+    runId?: string;
+    approvalRequestId?: string;
+    decision: "approved" | "rejected";
+    artifact?: ApprovedIntentArtifact;
+    decidedBy: AgentRunRecord["principalContext"]["actor"];
+    reason?: string;
+  }): Promise<AgentRunRecord> => {
+    const stored = input.runId
+      ? agentRunStore.getByRunId(input.runId)
+      : input.approvalRequestId
+        ? agentRunStore.getByApprovalRequestId(input.approvalRequestId)
+        : undefined;
+    if (!stored) {
+      throw new Error("AGENT_RUN_NOT_FOUND");
+    }
+    if (stored.status !== "awaiting_approval") {
+      throw new Error(`AGENT_RUN_NOT_AWAITING_APPROVAL:${stored.status}`);
+    }
+    const metadata = approvalMetadataFromRun(stored.run);
+    const approvalRequestId = input.approvalRequestId ?? stored.approvalRequestId ?? metadata.approvalRequestId;
+    const pendingIntentId = stored.pendingIntentId ?? metadata.intentId;
+    const intent = stored.run.intents.find((candidate) => candidate.intentId === pendingIntentId);
+    if (!approvalRequestId || !pendingIntentId || !intent) {
+      throw new Error("AGENT_RUN_PENDING_APPROVAL_METADATA_MISSING");
+    }
+
+    if (input.decision === "rejected") {
+      const now = new Date().toISOString();
+      const nextIntents = stored.run.intents.map((candidate) =>
+        candidate.intentId === intent.intentId
+          ? executionIntentSchema.parse({
+              ...candidate,
+              approval: {
+                ...candidate.approval,
+                state: "rejected",
+                approvalRequestId
+              },
+              lifecycle: "rejected",
+              updatedAt: now
+            })
+          : candidate
+      );
+      const nextRun = agentRunRecordSchema.parse({
+        ...stored.run,
+        state: "halted_denied",
+        transitions: [
+          ...stored.run.transitions,
+          appendTransition(stored.run, "halted_denied", "approval_rejected_on_resume", {
+            intentId: intent.intentId,
+            approvalRequestId
+          })
+        ],
+        intents: nextIntents,
+        outcome: {
+          status: "halted_denied",
+          reasonCode: "APPROVAL_REJECTED",
+          responseText: "Requested action was rejected during approval."
+        },
+        updatedAt: now
+      });
+      await agentRunStore.persistRun({ run: nextRun, status: "halted_denied", approvalRequestId, pendingIntentId });
+      return nextRun;
+    }
+
+    const decisionResult = input.artifact
+      ? { state: "approved" as const, artifact: input.artifact }
+      : await submitApprovalDecision({
+          intent,
+          approvalRequestId,
+          decision: "approved"
+        });
+    const artifact = approvedIntentArtifactSchema.parse(decisionResult.artifact);
+    const now = new Date().toISOString();
+    const approvedIntent = executionIntentSchema.parse({
+      ...intent,
+      approval: {
+        ...intent.approval,
+        state: "approved",
+        approvedBy: input.decidedBy,
+        approvedAt: now,
+        approvalRequestId
+      },
+      lifecycle: "execution_authorized",
+      updatedAt: now
+    });
+    const authCheck = validateExecutionAuthorization({
+      intent: approvedIntent,
+      artifact,
+      verificationSecretsByKeyId: config.approvalVerificationKeys,
+      intentVerificationSecretsByKeyId: { [config.intentSigningKeyId]: config.intentSigningSecret },
+      now: new Date()
+    });
+    if (!authCheck.ok) {
+      throw new Error(`APPROVAL_ARTIFACT_INVALID:${authCheck.code ?? "UNKNOWN"}:${authCheck.message ?? ""}`);
+    }
+
+    const policyDecision = await queryPolicyForOrchestration(policyClient, {
+      principalContext: stored.run.principalContext,
+      actionClass: approvedIntent.snapshot.action.actionClass,
+      actionId: approvedIntent.snapshot.action.actionId,
+      resource: approvedIntent.snapshot.target,
+      requestedCapabilities: approvedIntent.snapshot.requiredCapabilities,
+      tenantId: approvedIntent.snapshot.tenantId,
+      workspaceId: approvedIntent.snapshot.workspaceId,
+      trace: approvedIntent.snapshot.trace,
+      ...(approvedIntent.snapshot.originSessionId ? { sessionId: approvedIntent.snapshot.originSessionId } : {}),
+      riskFlags: approvedIntent.snapshot.risk.reasons,
+      riskDeclaredLevel: approvedIntent.snapshot.risk.level
+    });
+    if (policyDecision.decision === "DENY") {
+      const deniedRun = agentRunRecordSchema.parse({
+        ...stored.run,
+        state: "halted_denied",
+        transitions: [
+          ...stored.run.transitions,
+          appendTransition(stored.run, "halted_denied", "resume_policy_denied", {
+            intentId: approvedIntent.intentId,
+            approvalRequestId,
+            reasonCodes: policyDecision.reasonCodes
+          })
+        ],
+        outcome: {
+          status: "halted_denied",
+          reasonCode: "RESUME_POLICY_DENIED",
+          responseText: "I could not resume the approved action because policy now denies it."
+        },
+        updatedAt: new Date().toISOString()
+      });
+      await agentRunStore.persistRun({ run: deniedRun, status: "halted_denied", approvalRequestId, pendingIntentId });
+      return deniedRun;
+    }
+
+    const toolId =
+      typeof approvedIntent.snapshot.target.attributes.toolId === "string"
+        ? approvedIntent.snapshot.target.attributes.toolId
+        : approvedIntent.snapshot.action.toolRef;
+    if (!toolId) {
+      throw new Error("RESUME_TOOL_ID_MISSING");
+    }
+    const toolEntry = toolRegistry.resolve(toolId);
+    if (!toolEntry) {
+      throw new Error(`RESUME_TOOL_NOT_REGISTERED:${toolId}`);
+    }
+    const invocation = createGovernedToolInvocation({
+      toolId: toolEntry.toolId,
+      toolVersion: toolEntry.version,
+      tenantId: approvedIntent.snapshot.tenantId,
+      workspaceId: approvedIntent.snapshot.workspaceId,
+      actor: approvedIntent.snapshot.actor,
+      caller: approvedIntent.snapshot.caller,
+      ...(approvedIntent.snapshot.originSessionId ? { sessionId: approvedIntent.snapshot.originSessionId } : {}),
+      input: approvedIntent.snapshot.action.parameters,
+      requestedSecretRefs: toolEntry.manifest.runtimeHints.declaredSecretRefs,
+      trace: approvedIntent.snapshot.trace
+    });
+    const contract = buildGovernedToolExecutionContract({
+      manifest: toolEntry.manifest,
+      invocation,
+      intent: approvedIntent,
+      artifact,
+      trace: approvedIntent.snapshot.trace
+    });
+    const execution = await executeToolContract(contract, false);
+    const executionStatus = execution.resultArtifact?.status ?? "failed";
+    const executionData = execution.toolOutput ?? execution.resultArtifact?.result ?? {};
+    if (execution.toolOutput) {
+      validateToolOutput(toolEntry.toolId, execution.toolOutput);
+    }
+    const nextState = executionStatus === "completed" ? "completed" : "failed";
+    const nextRun = agentRunRecordSchema.parse({
+      ...stored.run,
+      state: nextState,
+      transitions: [
+        ...stored.run.transitions,
+        appendTransition(stored.run, "awaiting_execution", "approval_resume_execution_requested", {
+          intentId: approvedIntent.intentId,
+          approvalRequestId,
+          policyDecision: policyDecision.decision
+        }),
+        {
+          at: new Date().toISOString(),
+          from: "awaiting_execution",
+          to: nextState,
+          reason: executionStatus === "completed" ? "approval_resume_execution_completed" : "approval_resume_execution_failed",
+          metadata: {
+            intentId: approvedIntent.intentId,
+            executionStatus
+          }
+        }
+      ],
+      intents: stored.run.intents.map((candidate) =>
+        candidate.intentId === approvedIntent.intentId ? approvedIntent : candidate
+      ),
+      observations: [
+        ...stored.run.observations,
+        createRunObservation({
+          type: executionStatus === "completed" ? "tool_result" : "execution_result",
+          summary: executionStatus === "completed" ? "Approved tool execution completed" : "Approved execution completed with failure",
+          trustClassification: "MODEL_INTERMEDIATE",
+          data: {
+            toolId: toolEntry.toolId,
+            executionStatus,
+            output: executionData
+          },
+          trace: approvedIntent.snapshot.trace
+        })
+      ],
+      outcome:
+        executionStatus === "completed"
+          ? {
+              status: "completed",
+              responseText: "Approved action completed."
+            }
+          : {
+              status: "failed",
+              reasonCode: "APPROVED_EXECUTION_FAILED",
+              responseText: "The approved action was resumed but execution failed."
+            },
+      updatedAt: new Date().toISOString()
+    });
+    await agentRunStore.persistRun({
+      run: nextRun,
+      status: executionStatus === "completed" ? "completed" : "failed",
+      approvalRequestId,
+      pendingIntentId
+    });
+    return nextRun;
   };
   const consumer = new EventConsumer({
     deadLetterStore,
@@ -252,31 +545,40 @@ async function main(): Promise<void> {
     ].join("|");
     const isApprovalReply = /^(yes|y|approve|approved|ok|okay|confirm)$/i.test(payload.text.trim());
     const isApprovalReject = /^(no|n|deny|denied|reject|rejected|cancel)$/i.test(payload.text.trim());
-    const pendingApproval = pendingApprovalByConversation.get(conversationKey);
-    const resolvedMessageText =
-      (isApprovalReply || isApprovalReject) && pendingApproval ? pendingApproval.messageText : payload.text;
-    const approvalSimulation =
-      isApprovalReply && pendingApproval ? "approved" : isApprovalReject && pendingApproval ? "rejected" : "pending";
+    const pendingApproval =
+      agentRunStore.getAwaitingByConversationKey(conversationKey) ??
+      (() => {
+        const legacy = pendingApprovalByConversation.get(conversationKey);
+        return legacy?.approvalRequestId ? agentRunStore.getByApprovalRequestId(legacy.approvalRequestId) : undefined;
+      })();
     let run;
     try {
-      run = await agentRuntime.runTurn({
-        tenantId: event.tenantId,
-        workspaceId: event.workspaceId,
-        messageText: resolvedMessageText,
-        principalContext,
-        trace: {
-          traceId: event.trace.traceId,
-          correlationId: event.trace.correlationId,
-          ...(event.trace.parentTraceId ? { parentTraceId: event.trace.parentTraceId } : {})
-        },
-        ...(ingressSessionId ? { sessionId: ingressSessionId } : {}),
-        config: {
-          maxIterations: config.agentLoopMaxIterations,
-          maxConsecutiveFailures: config.agentLoopMaxConsecutiveFailures,
-          strictPlannerParsing: config.agentLoopStrictPlannerParsing
-        },
-        approvalSimulation
-      });
+      if ((isApprovalReply || isApprovalReject) && pendingApproval) {
+        run = await resumeAgentRun({
+          runId: pendingApproval.runId,
+          ...(pendingApproval.approvalRequestId ? { approvalRequestId: pendingApproval.approvalRequestId } : {}),
+          decision: isApprovalReply ? "approved" : "rejected",
+          decidedBy: principalContext.actor
+        });
+      } else {
+        run = await agentRuntime.runTurn({
+          tenantId: event.tenantId,
+          workspaceId: event.workspaceId,
+          messageText: payload.text,
+          principalContext,
+          trace: {
+            traceId: event.trace.traceId,
+            correlationId: event.trace.correlationId,
+            ...(event.trace.parentTraceId ? { parentTraceId: event.trace.parentTraceId } : {})
+          },
+          ...(ingressSessionId ? { sessionId: ingressSessionId } : {}),
+          config: {
+            maxIterations: config.agentLoopMaxIterations,
+            maxConsecutiveFailures: config.agentLoopMaxConsecutiveFailures,
+            strictPlannerParsing: config.agentLoopStrictPlannerParsing
+          }
+        });
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       upsertHarnessEventResult({
@@ -356,8 +658,9 @@ async function main(): Promise<void> {
       .reverse()
       .find((observation) => observation.type === "approval_outcome");
     if (run.outcome.status === "awaiting_approval") {
+      await persistAwaitingApprovalRun(run, conversationKey);
       pendingApprovalByConversation.set(conversationKey, {
-        messageText: resolvedMessageText,
+        messageText: run.userMessage,
         ...(latestApprovalObservation && typeof latestApprovalObservation.data.approvalRequestId === "string"
           ? { approvalRequestId: latestApprovalObservation.data.approvalRequestId }
           : {})
@@ -553,6 +856,15 @@ async function main(): Promise<void> {
     maxConsecutiveFailures: z.number().int().positive().max(10).optional(),
     strictPlannerParsing: z.boolean().optional(),
     approvalSimulation: z.enum(["pending", "approved", "rejected"]).optional()
+  });
+  const agentRunResumeRequestSchema = z.object({
+    runId: z.string().min(1).optional(),
+    approvalRequestId: z.string().min(1).optional(),
+    decision: z.enum(["approved", "rejected"]),
+    reason: z.string().min(1).optional(),
+    artifact: approvedIntentArtifactSchema.optional()
+  }).refine((value) => Boolean(value.runId || value.approvalRequestId), {
+    message: "runId or approvalRequestId is required"
   });
 
   const issueServiceToken = (scopes: string[]): string =>
@@ -1061,6 +1373,9 @@ async function main(): Promise<void> {
           traceId: run.trace.traceId,
           correlationId: run.trace.correlationId
         });
+        if (run.outcome.status === "awaiting_approval") {
+          await persistAwaitingApprovalRun(run);
+        }
         respondJson(
           res,
           run.outcome.status === "completed"
@@ -1078,6 +1393,54 @@ async function main(): Promise<void> {
             run
           }
         );
+        return true;
+      }
+      if (req.method === "POST" && req.url === "/agent-runtime/resume") {
+        const principal = principalResolver.resolveFromHttpHeaders(req.headers, {
+          requireAuthentication: true,
+          allowActorOverride: true
+        });
+        if (!principal.ok || !principal.context) {
+          respondJson(res, principal.statusCode ?? 401, {
+            schemaVersion: CONTRACT_SCHEMA_VERSION,
+            accepted: false,
+            errorCode: principal.errorCode
+          });
+          return true;
+        }
+        const incoming = agentRunResumeRequestSchema.parse(await readJsonBody(req));
+        try {
+          const run = await resumeAgentRun({
+            ...(incoming.runId ? { runId: incoming.runId } : {}),
+            ...(incoming.approvalRequestId ? { approvalRequestId: incoming.approvalRequestId } : {}),
+            decision: incoming.decision,
+            ...(incoming.artifact ? { artifact: incoming.artifact } : {}),
+            decidedBy: principal.context.actor,
+            ...(incoming.reason ? { reason: incoming.reason } : {})
+          });
+          respondJson(
+            res,
+            run.outcome.status === "completed"
+              ? 200
+              : run.outcome.status === "halted_denied"
+                ? 403
+                : run.outcome.status === "failed"
+                  ? 502
+                  : 202,
+            {
+              schemaVersion: CONTRACT_SCHEMA_VERSION,
+              accepted: run.outcome.status === "completed",
+              run
+            }
+          );
+        } catch (error) {
+          respondJson(res, 409, {
+            schemaVersion: CONTRACT_SCHEMA_VERSION,
+            accepted: false,
+            errorCode: error instanceof Error ? error.message.split(":")[0] : "AGENT_RUN_RESUME_FAILED",
+            error: error instanceof Error ? error.message : String(error)
+          });
+        }
         return true;
       }
       if (req.method === "POST" && req.url === "/orchestration/plan") {

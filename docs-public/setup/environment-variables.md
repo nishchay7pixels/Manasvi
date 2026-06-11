@@ -139,6 +139,7 @@ Override the default port for any service.
 | `MEMORY_PERSISTENCE_FILE` | Optional JSONL persistence file for the memory plane. Sensitive records remain encrypted at rest. | _(empty)_ |
 | `NODE_MANAGER_REPLAY_STORE_DIR` | Directory for durable node-manager dispatch nonce records. Empty keeps in-memory behavior. | _(empty)_ |
 | `NODE_AGENT_REPLAY_STORE_DIR` | Directory for durable node-agent dispatch/artifact replay records. Empty keeps in-memory behavior. | _(empty)_ |
+| `ORCHESTRATOR_AGENT_RUN_STORE_FILE` | Optional JSONL store for paused agent runs awaiting approval. Required for approval resume across orchestrator restarts. | _(empty)_ |
 | `AUDIT_SERVICE_BASE_URL` | Base URL used by services that forward audit events. | `http://localhost:4107` |
 | `POLICY_AUDIT_FORWARDING_ENABLED` | Set to `false` to stop policy-service from forwarding decisions to audit-service. Keep enabled for governance evidence. | `true` |
 
