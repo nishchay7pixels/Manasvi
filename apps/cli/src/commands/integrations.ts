@@ -28,6 +28,18 @@ import {
   type GoogleService
 } from "@manasvi/integrations-sdk";
 
+const GOOGLE_GOG_WRITE_CAPABILITY_IDS = [
+  "google.gmail.draft",
+  "google.gmail.send",
+  "google.calendar.create",
+  "google.calendar.update",
+  "google.calendar.delete"
+] as const;
+
+const GOOGLE_GOG_PENDING_CAPABILITY_IDS = GOOGLE_G2_WRITE_BLOCKED_CAPABILITY_IDS.filter(
+  (capabilityId) => !(GOOGLE_GOG_WRITE_CAPABILITY_IDS as readonly string[]).includes(capabilityId)
+);
+
 interface IntegrationAccount {
   providerId: string;
   status: string;
@@ -123,7 +135,7 @@ export function buildGoogleFoundationSnapshot(input?: Partial<GoogleIntegrationC
       readSensitive: capabilities.filter((capability) => capability.effect === "read_sensitive").length
     },
     nextSteps: [
-      "Install and authenticate gog for read-only gog backend execution",
+      "Install and authenticate gog for governed Google backend execution",
       "Connect native Google APIs with: pnpm manasvi connect google --mode native"
     ]
   };
@@ -162,7 +174,8 @@ export async function runIntegrationsGoogleStatus(opts: { json?: boolean } = {})
         }
       },
       supportedReadCapabilities: GOOGLE_G2_READ_CAPABILITY_IDS,
-      blockedWriteCapabilities: GOOGLE_G2_WRITE_BLOCKED_CAPABILITY_IDS
+      supportedApprovedWriteCapabilities: GOOGLE_GOG_WRITE_CAPABILITY_IDS,
+      pendingWriteCapabilities: GOOGLE_GOG_PENDING_CAPABILITY_IDS
     }, {
       warnings: gogHealth.warnings.map((message) => ({ code: "google.gog.warning", message })),
       nextSteps: gogHealth.nextSteps
@@ -245,7 +258,10 @@ export async function runIntegrationsGoogleStatus(opts: { json?: boolean } = {})
 
   section("Capabilities");
   hint(`Available through gog: ${GOOGLE_G2_READ_CAPABILITY_IDS.join(", ")}`);
-  hint(`Blocked until approval support: ${GOOGLE_G2_WRITE_BLOCKED_CAPABILITY_IDS.join(", ")}`);
+  hint(`Available through gog after approval: ${GOOGLE_GOG_WRITE_CAPABILITY_IDS.join(", ")}`);
+  if (GOOGLE_GOG_PENDING_CAPABILITY_IDS.length > 0) {
+    hint(`Pending gog implementation: ${GOOGLE_GOG_PENDING_CAPABILITY_IDS.join(", ")}`);
+  }
 
   section("Next steps");
   for (const step of gogHealth.nextSteps.length > 0 ? gogHealth.nextSteps : snapshot.nextSteps) hint(step);
@@ -286,7 +302,7 @@ export async function runIntegrationsGoogleCheck(opts: { json?: boolean; backend
     { label: "Selected backend", value: selectedBackend },
     { label: "gog provider", value: gogHealth.status, status: gogHealth.ok ? "ok" : "warn" },
     { label: "native provider", value: nativeHealth.status, status: nativeHealth.ok ? "ok" : "warn" },
-    { label: "Read-only gog execution", value: gogHealth.ok ? "available" : "not connected", status: gogHealth.ok ? "ok" : "warn" },
+    { label: "Governed gog execution", value: gogHealth.ok ? "available" : "not connected", status: gogHealth.ok ? "ok" : "warn" },
     { label: "Native Gmail/Calendar execution", value: nativeHealth.ok ? "available" : "not connected", status: nativeHealth.ok ? "ok" : "warn" },
     { label: "Approval-required writes", value: snapshot.security.writeActionsRequireApproval ? "enforced" : "not enforced", status: snapshot.security.writeActionsRequireApproval ? "ok" : "error" },
     { label: "Silent fallback", value: "disabled", status: "ok" }
@@ -364,7 +380,7 @@ export async function runIntegrationsGoogleModeSelect(
   console.log();
   info("This configures the Google integration backend mode.");
   hint(mode === "gog"
-    ? "Read-only gog execution is available through the capability router after gog is installed and authenticated."
+    ? "Governed gog execution is available through the capability router after gog is installed and authenticated."
     : mode === "native"
       ? "Native Gmail and Calendar execution is available after OAuth is configured and completed."
       : "Mixed mode lets each Google service choose gog or native without silent fallback.");
@@ -394,11 +410,14 @@ export async function runIntegrationsGoogleSwitchMode(
   const previous = normalizeGoogleIntegrationConfig(cfg.integrations.google);
   const defaultBackend = mode === "gog" ? "gog" : "native";
   const services = Object.fromEntries(GOOGLE_SERVICES.map((service) => [
-    service,
-    {
-      ...(previous.services[service] ?? { enabled: false, read: false, write: false }),
-      backend: mode === "mixed" ? previous.services[service]?.backend ?? previous.defaultBackend : defaultBackend
-    }
+      service,
+      {
+        ...(previous.services[service] ?? {}),
+        enabled: true,
+        read: true,
+        write: true,
+        backend: mode === "mixed" ? previous.services[service]?.backend ?? previous.defaultBackend : defaultBackend
+      }
   ])) as GoogleIntegrationConfig["services"];
   const next = normalizeGoogleIntegrationConfig({
     ...previous,

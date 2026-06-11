@@ -44,8 +44,8 @@ export interface GoogleIntegrationConfig {
 
 export const defaultGoogleIntegrationConfig: GoogleIntegrationConfig = {
   enabled: false,
-  mode: "native",
-  defaultBackend: "native",
+  mode: "gog",
+  defaultBackend: "gog",
   backends: {
     gog: {
       binaryPath: "gog",
@@ -64,12 +64,12 @@ export const defaultGoogleIntegrationConfig: GoogleIntegrationConfig = {
     }
   },
   services: {
-    gmail: { enabled: false, backend: "native", read: false, write: false },
-    calendar: { enabled: false, backend: "native", read: false, write: false },
-    drive: { enabled: false, backend: "native", read: false, write: false },
-    docs: { enabled: false, backend: "native", read: false, write: false },
-    sheets: { enabled: false, backend: "native", read: false, write: false },
-    contacts: { enabled: false, backend: "native", read: false, write: false }
+    gmail: { enabled: false, backend: "gog", read: false, write: false },
+    calendar: { enabled: false, backend: "gog", read: false, write: false },
+    drive: { enabled: false, backend: "gog", read: false, write: false },
+    docs: { enabled: false, backend: "gog", read: false, write: false },
+    sheets: { enabled: false, backend: "gog", read: false, write: false },
+    contacts: { enabled: false, backend: "gog", read: false, write: false }
   }
 };
 
@@ -120,6 +120,7 @@ export function normalizeGoogleIntegrationConfig(
 }
 
 export function createGoogleIntegrationConfigForMode(mode: GoogleIntegrationMode): GoogleIntegrationConfig {
+  const enabledByMode = mode === "gog" || mode === "native";
   return normalizeGoogleIntegrationConfig({
     enabled: true,
     mode,
@@ -128,10 +129,10 @@ export function createGoogleIntegrationConfigForMode(mode: GoogleIntegrationMode
       GOOGLE_SERVICES.map((service) => [
         service,
         {
-          enabled: false,
+          enabled: enabledByMode,
           backend: defaultBackendForGoogleMode(mode),
-          read: false,
-          write: false
+          read: enabledByMode,
+          write: enabledByMode
         }
       ])
     ) as Partial<Record<GoogleService, GoogleServiceConfig>>

@@ -113,6 +113,7 @@ test("router rejects unknown capability", async () => {
 test("router rejects disabled service", async () => {
   const config = createGoogleIntegrationConfigForMode("native");
   config.enabled = true;
+  config.services.gmail = { enabled: false, backend: "native", read: false, write: false };
   const result = await executeGoogleCapability(
     { capabilityId: "google.gmail.search", input: {} },
     { config, providers: { gog: connectedGogProvider(), native: new NativeGoogleProvider() } }
