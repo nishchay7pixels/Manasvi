@@ -90,11 +90,11 @@ If explicitly rejected:
 - The agent runtime receives a rejection response
 - The agent can inform the user and suggest alternatives
 
-## Current resume gap
+## Resume lifecycle
 
-Manasvi's approval primitive is intentionally strong: approvals are signed, expiring, nonce-bound artifacts tied to an exact intent and payload hash. The product workflow still needs a durable run store and resume endpoint so a human approval can wake a paused agent run after the original HTTP request has ended.
+Manasvi's approval primitive is intentionally strong: approvals are signed, expiring, nonce-bound artifacts tied to an exact intent and payload hash. Track A adds the lifecycle around that primitive: paused agent runs can be persisted with `ORCHESTRATOR_AGENT_RUN_STORE_FILE`, approval requests/artifacts/callbacks can be persisted with `APPROVAL_STATE_FILE`, and approval-service retries callbacks into orchestrator `/agent-runtime/resume`.
 
-That follow-up should preserve the same security chain used for first execution: validate the approval artifact, reject consumed or expired artifacts, re-run policy as defense in depth, and only then execute.
+Resume preserves the same security chain used for first execution: validate the approval artifact, reject consumed or expired artifacts, re-run policy as defense in depth, and only then execute. Local JSON-backed stores are restart-durable; multi-instance deployments should replace them with shared durable infrastructure.
 
 ## Related concepts
 

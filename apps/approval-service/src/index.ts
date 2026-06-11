@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { InternalTokenService, PrincipalResolver } from "@manasvi/auth";
+import { InternalTokenService, PrincipalResolver, buildServicePrincipalReference } from "@manasvi/auth";
 import {
   CONTRACT_SCHEMA_VERSION,
   approvalDecisionInputSchema,
@@ -20,6 +20,7 @@ import {
 import { readJsonBody, respondJson, startHttpService } from "@manasvi/service-runtime";
 import { z } from "zod";
 
+import { ApprovalStateStore, type ResumeCallbackRecord } from "./approval-state-store.js";
 import { loadApprovalServiceConfig } from "./config.js";
 
 function minIsoDate(a: string, b: string): string {
@@ -50,19 +51,117 @@ async function main(): Promise<void> {
     }
   );
   const resolver = new PrincipalResolver(tokenService);
+  const servicePrincipal = buildServicePrincipalReference(config.serviceName);
+  const stateStore = new ApprovalStateStore(config.approvalStateFile ? { filePath: config.approvalStateFile } : {});
+  const snapshot = await stateStore.load();
 
-  const requests = new Map<string, ApprovalRequest>();
-  const requestByIntentId = new Map<string, string>();
-  const records: ApprovalRecord[] = [];
-  const artifactsByIntentId = new Map<string, ApprovedIntentArtifact>();
-  const auditEvents: Array<Record<string, unknown>> = [];
+  const requests = new Map<string, ApprovalRequest>(snapshot.requests.map((request) => [request.approvalRequestId, request]));
+  const requestByIntentId = new Map<string, string>(snapshot.requests.map((request) => [request.intentId, request.approvalRequestId]));
+  const intentsByIntentId = new Map<string, ExecutionIntent>(snapshot.intents.map((intent) => [intent.intentId, intent]));
+  const records: ApprovalRecord[] = [...snapshot.records];
+  const artifactsByIntentId = new Map<string, ApprovedIntentArtifact>(snapshot.artifacts.map((artifact) => [artifact.intentId, artifact]));
+  const auditEvents: Array<Record<string, unknown>> = [...snapshot.auditEvents];
+  const resumeCallbacks = new Map<string, ResumeCallbackRecord>(
+    snapshot.resumeCallbacks.map((callback) => [callback.callbackId, callback])
+  );
 
-  const appendAudit = (event: Record<string, unknown>): void => {
+  const persistState = async (): Promise<void> => {
+    await stateStore.save({
+      requests: [...requests.values()],
+      intents: [...intentsByIntentId.values()],
+      records,
+      artifacts: [...artifactsByIntentId.values()],
+      auditEvents,
+      resumeCallbacks: [...resumeCallbacks.values()]
+    });
+  };
+
+  const appendAudit = async (event: Record<string, unknown>): Promise<void> => {
     auditEvents.unshift(event);
     if (auditEvents.length > config.approvalAuditBufferSize) {
       auditEvents.pop();
     }
+    await persistState();
   };
+
+  const enqueueResumeCallback = async (input: {
+    approvalRequestId: string;
+    intentId: string;
+    decision: "approved" | "rejected";
+    artifact?: ApprovedIntentArtifact;
+  }): Promise<void> => {
+    const now = new Date().toISOString();
+    const callback = {
+      callbackId: `approval-resume:${randomUUID()}`,
+      approvalRequestId: input.approvalRequestId,
+      intentId: input.intentId,
+      decision: input.decision,
+      ...(input.artifact ? { artifact: input.artifact } : {}),
+      status: "pending" as const,
+      attemptCount: 0,
+      createdAt: now,
+      updatedAt: now
+    };
+    resumeCallbacks.set(callback.callbackId, callback);
+    await persistState();
+  };
+
+  const issueServiceToken = (scopes: string[]): string =>
+    tokenService.issueToken({
+      caller: servicePrincipal,
+      scopes
+    });
+
+  const drainResumeCallbacks = async (): Promise<void> => {
+    if (!config.approvalResumeCallbackEnabled) return;
+    for (const callback of [...resumeCallbacks.values()].filter((item) => item.status === "pending" || item.status === "failed")) {
+      const now = new Date().toISOString();
+      const nextAttempt = callback.attemptCount + 1;
+      try {
+        const response = await fetch(`${config.orchestratorBaseUrl}/agent-runtime/resume`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${issueServiceToken(["agent-runtime.resume", "service:approval"])}`
+          },
+          body: JSON.stringify({
+            approvalRequestId: callback.approvalRequestId,
+            decision: callback.decision,
+            ...(callback.artifact ? { artifact: callback.artifact } : {})
+          })
+        });
+        if (!response.ok) {
+          throw new Error(`resume callback failed with status ${response.status}: ${await response.text()}`);
+        }
+        resumeCallbacks.set(callback.callbackId, {
+          ...callback,
+          status: "completed",
+          attemptCount: nextAttempt,
+          lastAttemptAt: now,
+          updatedAt: now
+        });
+      } catch (error) {
+        resumeCallbacks.set(callback.callbackId, {
+          ...callback,
+          status: "failed",
+          attemptCount: nextAttempt,
+          lastAttemptAt: now,
+          lastError: error instanceof Error ? error.message : String(error),
+          updatedAt: now
+        });
+      }
+      await persistState();
+    }
+  };
+
+  if (config.approvalResumeCallbackEnabled) {
+    setInterval(() => {
+      void drainResumeCallbacks();
+    }, config.approvalResumeCallbackIntervalMs).unref();
+    setTimeout(() => {
+      void drainResumeCallbacks();
+    }, 100).unref();
+  }
 
   const issueArtifact = (input: {
     intent: ExecutionIntent;
@@ -96,6 +195,145 @@ async function main(): Promise<void> {
         secret: config.approvalSigningSecret
       }
     );
+  };
+
+  const decideApprovalRequest = async (body: {
+    approvalRequestId: string;
+    intent: ExecutionIntent;
+    decision: z.infer<typeof approvalDecisionInputSchema>;
+  }): Promise<{ statusCode: number; body: Record<string, unknown> }> => {
+    const signatureVerification = verifyExecutionIntentSignature(
+      body.intent,
+      config.intentVerificationKeys
+    );
+    if (!signatureVerification.ok) {
+      return {
+        statusCode: 422,
+        body: {
+          schemaVersion: CONTRACT_SCHEMA_VERSION,
+          error: "intent signature verification failed",
+          errorCode: signatureVerification.code,
+          detail: signatureVerification.message
+        }
+      };
+    }
+    const approvalRequest = requests.get(body.approvalRequestId);
+    if (!approvalRequest) {
+      return {
+        statusCode: 404,
+        body: {
+          schemaVersion: CONTRACT_SCHEMA_VERSION,
+          error: "approval request not found"
+        }
+      };
+    }
+    if (approvalRequest.intentId !== body.intent.intentId) {
+      return {
+        statusCode: 409,
+        body: {
+          schemaVersion: CONTRACT_SCHEMA_VERSION,
+          error: "approval request is not linked to provided intent"
+        }
+      };
+    }
+    if (new Date(approvalRequest.expiresAt).getTime() <= Date.now()) {
+      const expiredRequest = {
+        ...approvalRequest,
+        state: "expired" as const
+      };
+      requests.set(body.approvalRequestId, expiredRequest);
+      await persistState();
+      return {
+        statusCode: 409,
+        body: {
+          schemaVersion: CONTRACT_SCHEMA_VERSION,
+          error: "approval request expired"
+        }
+      };
+    }
+    if (approvalRequest.state !== "pending") {
+      return {
+        statusCode: 409,
+        body: {
+          schemaVersion: CONTRACT_SCHEMA_VERSION,
+          error: `approval request already ${approvalRequest.state}`
+        }
+      };
+    }
+
+    const updatedRequest = approvalRequestSchema.parse({
+      ...approvalRequest,
+      state: body.decision.decision === "approved" ? "approved" : "rejected"
+    });
+    requests.set(body.approvalRequestId, updatedRequest);
+    intentsByIntentId.set(body.intent.intentId, body.intent);
+
+    const approvalRecord = createApprovalRecord({
+      intent: body.intent,
+      decision: body.decision.decision === "approved" ? "approved" : "rejected",
+      decidedBy: body.decision.decidedBy,
+      decidedAt: body.decision.decidedAt,
+      policyDecisionId: body.intent.snapshot.policy.decisionId,
+      policyAuditRecordId: body.intent.snapshot.policy.auditRecordId,
+      recordedByService: "approval-service",
+      ...(body.decision.reason ? { reason: body.decision.reason } : {})
+    });
+    records.unshift(approvalRecord);
+    if (records.length > config.approvalAuditBufferSize) {
+      records.pop();
+    }
+
+    if (body.decision.decision === "rejected") {
+      await enqueueResumeCallback({
+        approvalRequestId: body.approvalRequestId,
+        intentId: body.intent.intentId,
+        decision: "rejected"
+      });
+      await appendAudit({
+        event: "approval_rejected",
+        intentId: body.intent.intentId,
+        approvalRequestId: body.approvalRequestId,
+        approvalRecordId: approvalRecord.approvalRecordId
+      });
+      return {
+        statusCode: 200,
+        body: {
+          schemaVersion: CONTRACT_SCHEMA_VERSION,
+          request: updatedRequest,
+          approvalRecord
+        }
+      };
+    }
+
+    const artifact = issueArtifact({
+      intent: body.intent,
+      approvalState: "approved",
+      approvalRequestId: body.approvalRequestId,
+      approvalRecordId: approvalRecord.approvalRecordId
+    });
+    artifactsByIntentId.set(body.intent.intentId, approvedIntentArtifactSchema.parse(artifact));
+    await enqueueResumeCallback({
+      approvalRequestId: body.approvalRequestId,
+      intentId: body.intent.intentId,
+      decision: "approved",
+      artifact
+    });
+    await appendAudit({
+      event: "approval_granted",
+      intentId: body.intent.intentId,
+      approvalRequestId: body.approvalRequestId,
+      approvalRecordId: approvalRecord.approvalRecordId,
+      artifactId: artifact.artifactId
+    });
+    return {
+      statusCode: 200,
+      body: {
+        schemaVersion: CONTRACT_SCHEMA_VERSION,
+        request: updatedRequest,
+        approvalRecord,
+        artifact
+      }
+    };
   };
 
   await startHttpService({
@@ -139,6 +377,113 @@ async function main(): Promise<void> {
         return true;
       }
       // ─────────────────────────────────────────────────────────────────────
+
+      if (req.method === "GET" && req.url === "/approvals") {
+        const principal = resolver.resolveFromHttpHeaders(req.headers, {
+          requireAuthentication: true,
+          allowActorOverride: true
+        });
+        if (!principal.ok || !principal.context) {
+          respondJson(res, principal.statusCode ?? 401, {
+            schemaVersion: CONTRACT_SCHEMA_VERSION,
+            errorCode: principal.errorCode
+          });
+          return true;
+        }
+        const all = [...requests.values()].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        respondJson(res, 200, {
+          schemaVersion: CONTRACT_SCHEMA_VERSION,
+          requests: all,
+          count: all.length
+        });
+        return true;
+      }
+
+      if (req.method === "GET" && req.url?.startsWith("/approvals/") && !req.url.startsWith("/approvals/requests") && !req.url.startsWith("/approvals/artifacts") && !req.url.startsWith("/approvals/audit")) {
+        const principal = resolver.resolveFromHttpHeaders(req.headers, {
+          requireAuthentication: true,
+          allowActorOverride: true
+        });
+        if (!principal.ok || !principal.context) {
+          respondJson(res, principal.statusCode ?? 401, {
+            schemaVersion: CONTRACT_SCHEMA_VERSION,
+            errorCode: principal.errorCode
+          });
+          return true;
+        }
+        const approvalRequestId = decodeURIComponent(req.url.slice("/approvals/".length).split("?")[0] ?? "");
+        const approvalRequest = requests.get(approvalRequestId);
+        if (!approvalRequest) {
+          respondJson(res, 404, {
+            schemaVersion: CONTRACT_SCHEMA_VERSION,
+            error: "approval request not found"
+          });
+          return true;
+        }
+        const intent = intentsByIntentId.get(approvalRequest.intentId);
+        const artifact = artifactsByIntentId.get(approvalRequest.intentId);
+        respondJson(res, 200, {
+          schemaVersion: CONTRACT_SCHEMA_VERSION,
+          request: approvalRequest,
+          ...(intent ? { intent } : {}),
+          ...(artifact ? { artifact } : {})
+        });
+        return true;
+      }
+
+      if (
+        req.method === "POST" &&
+        req.url?.match(/^\/approvals\/[^/]+\/decision$/) &&
+        !req.url.startsWith("/approvals/requests/")
+      ) {
+        const principal = resolver.resolveFromHttpHeaders(req.headers, {
+          requireAuthentication: true,
+          allowActorOverride: true
+        });
+        if (!principal.ok || !principal.context) {
+          respondJson(res, principal.statusCode ?? 401, {
+            schemaVersion: CONTRACT_SCHEMA_VERSION,
+            errorCode: principal.errorCode
+          });
+          return true;
+        }
+        const match = req.url.match(/^\/approvals\/([^/]+)\/decision$/);
+        const approvalRequestId = decodeURIComponent(match?.[1] ?? "");
+        const approvalRequest = requests.get(approvalRequestId);
+        if (!approvalRequest) {
+          respondJson(res, 404, {
+            schemaVersion: CONTRACT_SCHEMA_VERSION,
+            error: "approval request not found"
+          });
+          return true;
+        }
+        const intent = intentsByIntentId.get(approvalRequest.intentId);
+        if (!intent) {
+          respondJson(res, 409, {
+            schemaVersion: CONTRACT_SCHEMA_VERSION,
+            error: "approval request intent not found"
+          });
+          return true;
+        }
+        const body = z.object({
+          decision: z.enum(["approved", "rejected"]),
+          reason: z.string().min(1).optional()
+        }).parse(await readJsonBody(req));
+        const decisionPayload = approvalDecisionInputSchema.parse({
+          decision: body.decision,
+          decidedBy: principal.context.actor,
+          decidedAt: new Date().toISOString(),
+          ...(body.reason ? { reason: body.reason } : {}),
+          trace
+        });
+        const result = await decideApprovalRequest({
+          approvalRequestId,
+          intent,
+          decision: decisionPayload
+        });
+        respondJson(res, result.statusCode, result.body);
+        return true;
+      }
 
       if (req.method === "GET" && req.url?.startsWith("/approvals/requests")) {
         const url = new URL(req.url, "http://localhost");
@@ -275,7 +620,8 @@ async function main(): Promise<void> {
         });
         requests.set(approvalRequest.approvalRequestId, approvalRequest);
         requestByIntentId.set(intent.intentId, approvalRequest.approvalRequestId);
-        appendAudit({
+        intentsByIntentId.set(intent.intentId, intent);
+        await appendAudit({
           event: "approval_request_created",
           intentId: intent.intentId,
           approvalRequestId: approvalRequest.approvalRequestId,
@@ -316,110 +662,8 @@ async function main(): Promise<void> {
             decision: approvalDecisionInputSchema
           })
           .parse(await readJsonBody(req));
-        const signatureVerification = verifyExecutionIntentSignature(
-          body.intent,
-          config.intentVerificationKeys
-        );
-        if (!signatureVerification.ok) {
-          respondJson(res, 422, {
-            schemaVersion: CONTRACT_SCHEMA_VERSION,
-            error: "intent signature verification failed",
-            errorCode: signatureVerification.code,
-            detail: signatureVerification.message
-          });
-          return true;
-        }
-        const approvalRequest = requests.get(body.approvalRequestId);
-        if (!approvalRequest) {
-          respondJson(res, 404, {
-            schemaVersion: CONTRACT_SCHEMA_VERSION,
-            error: "approval request not found"
-          });
-          return true;
-        }
-        if (approvalRequest.intentId !== body.intent.intentId) {
-          respondJson(res, 409, {
-            schemaVersion: CONTRACT_SCHEMA_VERSION,
-            error: "approval request is not linked to provided intent"
-          });
-          return true;
-        }
-        if (new Date(approvalRequest.expiresAt).getTime() <= Date.now()) {
-          const expiredRequest = {
-            ...approvalRequest,
-            state: "expired" as const
-          };
-          requests.set(body.approvalRequestId, expiredRequest);
-          respondJson(res, 409, {
-            schemaVersion: CONTRACT_SCHEMA_VERSION,
-            error: "approval request expired"
-          });
-          return true;
-        }
-        if (approvalRequest.state !== "pending") {
-          respondJson(res, 409, {
-            schemaVersion: CONTRACT_SCHEMA_VERSION,
-            error: `approval request already ${approvalRequest.state}`
-          });
-          return true;
-        }
-
-        const updatedRequest = approvalRequestSchema.parse({
-          ...approvalRequest,
-          state: body.decision.decision === "approved" ? "approved" : "rejected"
-        });
-        requests.set(body.approvalRequestId, updatedRequest);
-
-        const approvalRecord = createApprovalRecord({
-          intent: body.intent,
-          decision: body.decision.decision === "approved" ? "approved" : "rejected",
-          decidedBy: body.decision.decidedBy,
-          decidedAt: body.decision.decidedAt,
-          policyDecisionId: body.intent.snapshot.policy.decisionId,
-          policyAuditRecordId: body.intent.snapshot.policy.auditRecordId,
-          recordedByService: "approval-service",
-          ...(body.decision.reason ? { reason: body.decision.reason } : {})
-        });
-        records.unshift(approvalRecord);
-        if (records.length > config.approvalAuditBufferSize) {
-          records.pop();
-        }
-
-        if (body.decision.decision === "rejected") {
-          appendAudit({
-            event: "approval_rejected",
-            intentId: body.intent.intentId,
-            approvalRequestId: body.approvalRequestId,
-            approvalRecordId: approvalRecord.approvalRecordId
-          });
-          respondJson(res, 200, {
-            schemaVersion: CONTRACT_SCHEMA_VERSION,
-            request: updatedRequest,
-            approvalRecord
-          });
-          return true;
-        }
-
-        const artifact = issueArtifact({
-          intent: body.intent,
-          approvalState: "approved",
-          approvalRequestId: body.approvalRequestId,
-          approvalRecordId: approvalRecord.approvalRecordId
-        });
-        artifactsByIntentId.set(body.intent.intentId, approvedIntentArtifactSchema.parse(artifact));
-        appendAudit({
-          event: "approval_granted",
-          intentId: body.intent.intentId,
-          approvalRequestId: body.approvalRequestId,
-          approvalRecordId: approvalRecord.approvalRecordId,
-          artifactId: artifact.artifactId
-        });
-        respondJson(res, 200, {
-          schemaVersion: CONTRACT_SCHEMA_VERSION,
-          request: updatedRequest,
-          approvalRecord,
-          artifact
-        });
+        const result = await decideApprovalRequest(body);
+        respondJson(res, result.statusCode, result.body);
         return true;
       }
       if (req.method === "POST" && req.url === "/approvals/artifacts/issue-system") {
@@ -480,7 +724,8 @@ async function main(): Promise<void> {
           approvalRecordId: approvalRecord.approvalRecordId
         });
         artifactsByIntentId.set(body.intent.intentId, artifact);
-        appendAudit({
+        intentsByIntentId.set(body.intent.intentId, body.intent);
+        await appendAudit({
           event: "system_artifact_issued",
           intentId: body.intent.intentId,
           approvalRecordId: approvalRecord.approvalRecordId,

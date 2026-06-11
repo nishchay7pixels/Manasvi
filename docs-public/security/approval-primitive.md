@@ -51,7 +51,9 @@ When an action requires approval:
 
 The approval artifact security checks are implemented: signature verification, intent ID binding, payload hash binding, expiry, and nonce replay protection. Track A also added durable consumed-set support so approval nonces and consumed artifacts can survive service restarts when configured.
 
-The remaining production gap is lifecycle resume. A run that pauses for approval still needs durable run-state persistence plus a callback or polling path that resumes the agent after approval, revalidates the artifact, re-runs policy, and executes exactly once.
+Track A also adds lifecycle resume for human-in-the-loop workflows. When configured, orchestrator persists paused agent runs, approval-service persists approval requests/artifacts/resume callbacks, and approve/reject decisions retry orchestrator `/agent-runtime/resume`. The resumed execution revalidates the approval artifact, re-runs policy as a deny guard, and dispatches once through execution-manager's replay-consuming validator.
+
+The local stores are restart-durable. Production multi-instance deployments should use a shared durable backend for the same state.
 
 ## The human sees the right thing
 

@@ -398,16 +398,16 @@ Before production use:
 - Validate policy sets in `configs/policies/default-policy-set.json`.
 - Confirm replay/tampering resistance, approval integrity, and audit storage requirements for your deployment topology.
 - Restrict filesystem, network egress, runtime execution, and plugin capabilities.
-- Do not treat human-in-the-loop approval as fully product-complete until async approval resume and a durable agent-run store are wired. Current approval artifacts are cryptographically meaningful, but runs that pause for approval still need callback/poll-driven resume work.
+- Configure `ORCHESTRATOR_AGENT_RUN_STORE_FILE` and `APPROVAL_STATE_FILE` before relying on human-in-the-loop approval resume across restarts, and validate the approve/reject path in your deployment topology.
 - Do not expose Telegram, Slack, Google, or internal auth tokens in logs or prompts.
 
 ## Roadmap
 
 Current repository direction, based on docs and implementation milestones:
 
-- **CLI/operator experience** — command registry with grouped help, guided `setup`, `--json` output, doctor categories with `--fix`, `logs --follow`, `connect`/`connections` shortcuts, and governance visibility commands delivered. Next: approval queue operations, calendar write CLI, plugin/node transactional pairing.
-- **Production durability** — extend durable storage beyond replay and memory into approvals, agent-run records, node registry, clarification state, and multi-instance service operation.
-- **Async approval resume** — persist paused agent runs and resume them after approval/rejection without losing the policy → approval → signed-intent → execution chain.
+- **CLI/operator experience** — command registry with grouped help, guided `setup`, `--json` output, doctor categories with `--fix`, `logs --follow`, `connect`/`connections` shortcuts, governance visibility commands, and approval queue operations delivered. Next: calendar write CLI and plugin/node transactional pairing.
+- **Production durability** — extend durable storage beyond replay, memory, approvals, and agent-run records into node registry, clarification state, and multi-instance service operation.
+- **Async approval resume** — local durable paused-run storage, approval callback retry, and approve/reject resume paths are implemented; next hardening is full-stack deployment validation and shared durable backends for multi-instance operation.
 - **Sandbox hardening** — implement a real container/microVM `SandboxBackend` for native-process and untrusted-code workloads.
 - **Replay and tampering resistance** — finish service wiring for asymmetric signing so verifiers hold public keys rather than shared HMAC signing secrets.
 - **Plugin provenance and isolation** — stronger plugin packaging, manifest review, and capability governance.

@@ -31,7 +31,7 @@ The policy service can require approval based on:
 6. If approved, an **approval artifact** is issued — a cryptographically signed record of the approval
 7. The runtime verifies the artifact and proceeds with execution
 
-Current implementation note: step 7 is the intended full lifecycle. Today, a `REQUIRE_APPROVAL` run can stop at `awaiting_approval`; async callback/poll-driven resume with a durable agent-run store is still planned.
+Current implementation note: Track A implements the step 7 lifecycle for local deployments when `ORCHESTRATOR_AGENT_RUN_STORE_FILE` and `APPROVAL_STATE_FILE` are configured. Approval-service persists approval queue/callback state and retries orchestrator resume after approve/reject decisions.
 
 ## Approval artifacts
 

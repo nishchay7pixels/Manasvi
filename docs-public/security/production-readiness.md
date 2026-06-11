@@ -26,13 +26,13 @@ Track A focused on making the existing design production-real instead of adding 
 
 For the internal implementation record and verification commands, see `docs-internal/progress/track-a-production-hardening.md`.
 
-## Still not production-complete
+## Remaining Production Constraints
 
 ### Durable agent runs and async approval resume
 
-When a proposed action requires approval, the approval artifact is cryptographically meaningful, but the agent run currently does not have a full durable pause/resume lifecycle. A `REQUIRE_APPROVAL` path can stop at `awaiting_approval`; follow-up work must persist the run state, receive or poll the approval decision, revalidate the artifact, re-run policy as defense in depth, and continue execution exactly once.
+When a proposed action requires approval, Manasvi can now persist the paused run, persist approval queue/callback state, and resume orchestrator after approve/reject decisions. Configure `ORCHESTRATOR_AGENT_RUN_STORE_FILE` and `APPROVAL_STATE_FILE` before relying on this across restarts.
 
-This is the largest remaining functional gap for human-in-the-loop workflows.
+The built-in stores are local JSON/JSONL stores. They are useful for a single-node deployment and local restart durability, but multi-instance deployments need a shared durable backend and a full service-stack validation pass for the approval resume path.
 
 ### Full OS-level sandbox isolation
 
@@ -54,10 +54,11 @@ Local JSONL durability is useful for restarts, but multi-instance deployments ne
 - Leave native-isolation-gated tools disabled unless the execution manager runs with real OS isolation.
 - Configure durable replay stores for execution-manager, node-manager, and node-agent.
 - Configure `MEMORY_PERSISTENCE_FILE` or a stronger memory backend if memory must survive restarts.
+- Configure `ORCHESTRATOR_AGENT_RUN_STORE_FILE` and `APPROVAL_STATE_FILE` for approval resume durability.
 - Confirm policy decisions are reaching the audit service.
 - Use production-only secrets and rotate local development keys.
 - Plan asymmetric signing rollout before allowing verifiers to run in less-trusted environments.
-- Do not depend on async approval resume until the durable agent-run store and resume endpoint are implemented.
+- Validate approve, reject, timeout, and replay behavior for the approval resume path before exposing it to production users.
 
 ## Related pages
 
