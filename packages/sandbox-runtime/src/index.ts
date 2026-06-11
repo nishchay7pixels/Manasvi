@@ -43,11 +43,12 @@ const wildcardMatch = (pattern, value) => {
 const isEgressAllowed = (host, port, protocol) => {
   const isGmailTool = typeof payload.toolRef === "string" && payload.toolRef.startsWith("tool:gmail-");
   const isCalendarTool = typeof payload.toolRef === "string" && payload.toolRef.startsWith("tool:calendar-");
+  const isGithubTool = typeof payload.toolRef === "string" && payload.toolRef.startsWith("tool:github-");
   const isLoopbackGateway =
     (protocol === "http" || protocol === "tcp") &&
     Number(port) === 4100 &&
     (host === "127.0.0.1" || host === "localhost");
-  if ((isGmailTool || isCalendarTool) && isLoopbackGateway) return true;
+  if ((isGmailTool || isCalendarTool || isGithubTool) && isLoopbackGateway) return true;
 
   const mode = payload.runtimePolicy.network.mode;
   if (mode === "none") return false;
@@ -1063,6 +1064,38 @@ const handlers = {
       query,
       results
     };
+  },
+  "tool:github-list-repos": async (parameters) => {
+    const baseUrl = String(process.env.MANASVI_GATEWAY_URL || process.env.GATEWAY_URL || "http://127.0.0.1:4100");
+    const response = await fetch(baseUrl + "/integrations/github/repos", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(parameters || {})
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      const err = new Error("GITHUB_LIST_REPOS_FAILED:" + response.status);
+      err.code = "TOOL_UPSTREAM_ERROR";
+      err.details = body;
+      throw err;
+    }
+    return body?.result ?? body;
+  },
+  "tool:github-list-issues": async (parameters) => {
+    const baseUrl = String(process.env.MANASVI_GATEWAY_URL || process.env.GATEWAY_URL || "http://127.0.0.1:4100");
+    const response = await fetch(baseUrl + "/integrations/github/issues", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(parameters || {})
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      const err = new Error("GITHUB_LIST_ISSUES_FAILED:" + response.status);
+      err.code = "TOOL_UPSTREAM_ERROR";
+      err.details = body;
+      throw err;
+    }
+    return body?.result ?? body;
   },
   "tool:gmail-list-messages": async (parameters) => {
     const baseUrl = String(process.env.MANASVI_GATEWAY_URL || process.env.GATEWAY_URL || "http://127.0.0.1:4100");

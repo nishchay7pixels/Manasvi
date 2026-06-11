@@ -24,6 +24,8 @@ import {
   buildGooglePermissionAuditEvent,
   checkGoogleActionPermission,
   createGoogleConnector,
+  GitHubReadConnector,
+  GitHubReadError,
   type GmailRecipient
 } from "@manasvi/integrations-sdk";
 import { z } from "zod";
@@ -79,6 +81,17 @@ const googlePermissionCheckSchema = z.object({
   tenantId: z.string().min(1).default("tenant-local"),
   workspaceId: z.string().min(1).default("workspace-local"),
   pluginId: z.string().min(1).optional()
+});
+
+const githubReposSchema = z.object({
+  perPage: z.number().int().positive().max(100).optional(),
+  sort: z.enum(["created", "updated", "pushed", "full_name"]).optional()
+});
+const githubIssuesSchema = z.object({
+  owner: z.string().min(1),
+  repo: z.string().min(1),
+  state: z.enum(["open", "closed", "all"]).optional(),
+  perPage: z.number().int().positive().max(100).optional()
 });
 
 const gmailListSchema = z.object({
@@ -2041,6 +2054,66 @@ async function main(): Promise<void> {
           payload: { providerId: "google", actionId: "calendar.event.delete", eventId: result.eventId, calendarId: result.calendarId, deletedAt: result.deletedAt }
         });
         respondJson(res, 200, { schemaVersion: CONTRACT_SCHEMA_VERSION, providerId: "google", connector: "calendar-write", result });
+        return true;
+      }
+
+      // ── GitHub read integration ───────────────────────────────────────────
+      // Governance for these happens on the tool path (policy/approval/intent)
+      // before the sandbox handler calls here. This endpoint just holds the
+      // token and performs the read. Returns a clear error when unconfigured.
+      if (
+        req.method === "POST" &&
+        (reqUrl.pathname === "/integrations/github/repos" || reqUrl.pathname === "/integrations/github/issues")
+      ) {
+        if (!config.githubToken) {
+          respondJson(res, 503, {
+            schemaVersion: CONTRACT_SCHEMA_VERSION,
+            providerId: "github",
+            error: "GITHUB_NOT_CONFIGURED",
+            message: "Set GITHUB_TOKEN on the api-gateway to enable GitHub integration."
+          });
+          return true;
+        }
+        const github = new GitHubReadConnector(config.githubToken);
+        const isRepos = reqUrl.pathname === "/integrations/github/repos";
+        const input = (isRepos ? githubReposSchema : githubIssuesSchema).parse(await readJsonBody(req));
+        audit.emit({
+          producingService: "api-gateway",
+          eventType: "tool.invoked",
+          severity: "info",
+          traceId: trace.traceId,
+          correlationId: trace.correlationId,
+          reasonCodes: [isRepos ? "github_list_repos_requested" : "github_list_issues_requested"],
+          payload: { providerId: "github" }
+        });
+        try {
+          const result = isRepos
+            ? await github.listRepos(input as z.infer<typeof githubReposSchema>)
+            : await github.listIssues(input as z.infer<typeof githubIssuesSchema>);
+          audit.emit({
+            producingService: "api-gateway",
+            eventType: "tool.completed",
+            severity: "info",
+            traceId: trace.traceId,
+            correlationId: trace.correlationId,
+            reasonCodes: [isRepos ? "github_list_repos_completed" : "github_list_issues_completed"],
+            payload: { providerId: "github" }
+          });
+          respondJson(res, 200, {
+            schemaVersion: CONTRACT_SCHEMA_VERSION,
+            providerId: "github",
+            connector: "github-read",
+            result
+          });
+        } catch (error) {
+          const status = error instanceof GitHubReadError ? error.status : 502;
+          respondJson(res, status >= 400 && status < 600 ? status : 502, {
+            schemaVersion: CONTRACT_SCHEMA_VERSION,
+            providerId: "github",
+            error: "GITHUB_UPSTREAM_ERROR",
+            message: error instanceof Error ? error.message : "GitHub request failed"
+          });
+        }
         return true;
       }
 

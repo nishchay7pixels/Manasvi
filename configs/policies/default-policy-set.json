@@ -1945,6 +1945,51 @@
               "tooling"
             ]
           }
+        },
+        {
+          "ruleId": "allow-orchestrator-read-github-integration",
+          "description": "Allow orchestrator to perform read-only GitHub integration checks and reads.",
+          "priority": 678,
+          "effect": "allow",
+          "enabled": true,
+          "selectors": {
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "human_user",
+              "agent",
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": []
+          },
+          "actionClasses": [
+            "read"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:github"
+          ],
+          "requiredCapabilities": [],
+          "conditions": {
+            "requireTenantMatch": true,
+            "requireWorkspaceMatch": true,
+            "allowSkipApproval": false,
+            "maxRiskLevel": "high"
+          },
+          "metadata": {
+            "highRiskCoverage": true,
+            "tags": [
+              "integrations",
+              "github",
+              "read-only"
+            ]
+          }
         }
       ]
     },
@@ -2584,6 +2629,51 @@
             "tags": [
               "mcp",
               "tooling"
+            ]
+          }
+        },
+        {
+          "ruleId": "allow-execution-phase-github-read-via-orchestrator",
+          "description": "Allow execution-phase GitHub read checks when orchestrator is both caller and actor during delegated execution.",
+          "priority": 679,
+          "effect": "allow",
+          "enabled": true,
+          "selectors": {
+            "callerTypes": [
+              "service"
+            ],
+            "actorTypes": [
+              "service"
+            ],
+            "callerIds": [
+              "service:orchestrator-service"
+            ],
+            "actorIds": [
+              "service:orchestrator-service"
+            ]
+          },
+          "actionClasses": [
+            "read"
+          ],
+          "resourceClasses": [
+            "service-endpoint"
+          ],
+          "resourceIdPatterns": [
+            "integration:github"
+          ],
+          "requiredCapabilities": [],
+          "conditions": {
+            "requireTenantMatch": false,
+            "requireWorkspaceMatch": false,
+            "allowSkipApproval": false,
+            "maxRiskLevel": "high"
+          },
+          "metadata": {
+            "highRiskCoverage": true,
+            "tags": [
+              "integrations",
+              "github",
+              "execution-phase"
             ]
           }
         }

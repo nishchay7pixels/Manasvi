@@ -16,6 +16,7 @@ import { FILESYSTEM_TOOL_SPECS, type FilesystemToolId } from "./tools/filesystem
 import { SESSION_TOOL_SPECS, type SessionToolId } from "./tools/sessions.js";
 import { MEMORY_TOOL_SPECS, type MemoryToolId } from "./tools/memory.js";
 import { WEB_TOOL_SPECS, type WebToolId } from "./tools/web.js";
+import { GITHUB_TOOL_SPECS, type GitHubToolId } from "./tools/github.js";
 import { UI_TOOL_SPECS, type UiToolId } from "./tools/ui.js";
 import { AUTOMATION_TOOL_SPECS, type AutomationToolId } from "./tools/automation.js";
 import { MESSAGING_TOOL_SPECS, type MessagingToolId } from "./tools/messaging.js";
@@ -152,6 +153,7 @@ export type BuiltInToolId =
   | SessionToolId
   | MemoryToolId
   | WebToolId
+  | GitHubToolId
   | UiToolId
   | AutomationToolId
   | MessagingToolId
@@ -203,6 +205,7 @@ export const BUILTIN_TOOL_SPECS: Record<BuiltInToolId, BuiltInToolSpec> = {
   ...SESSION_TOOL_SPECS,
   ...MEMORY_TOOL_SPECS,
   ...WEB_TOOL_SPECS,
+  ...GITHUB_TOOL_SPECS,
   ...UI_TOOL_SPECS,
   ...AUTOMATION_TOOL_SPECS,
   ...MESSAGING_TOOL_SPECS,

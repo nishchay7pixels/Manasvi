@@ -21,7 +21,10 @@ export const apiGatewayConfigSchema = baseServiceConfigSchema.extend({
   integrationsStateFile: z.string().min(1).default(".manasvi/integrations/oauth-states.json"),
   integrationsAccountsFile: z.string().min(1).default(".manasvi/integrations/accounts.json"),
   integrationsTokensFile: z.string().min(1).default(".manasvi/integrations/tokens.enc.json"),
-  integrationsTokenEncryptionSecret: z.string().min(32)
+  integrationsTokenEncryptionSecret: z.string().min(32),
+  // GitHub read integration. A personal access token; when unset, the GitHub
+  // endpoints return a clear "not configured" error.
+  githubToken: z.string().optional()
 });
 
 export type ApiGatewayConfig = z.infer<typeof apiGatewayConfigSchema>;
@@ -60,7 +63,8 @@ export async function loadApiGatewayConfig(): Promise<ApiGatewayConfig> {
       gatewayAuthToken:
         profile === "staging" || profile === "production"
           ? await secrets.require("API_GATEWAY_AUTH_TOKEN")
-          : await secrets.optional("API_GATEWAY_AUTH_TOKEN")
+          : await secrets.optional("API_GATEWAY_AUTH_TOKEN"),
+      githubToken: (await secrets.optional("GITHUB_TOKEN")) ?? undefined
     })
   });
 }
