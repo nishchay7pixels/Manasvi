@@ -21,7 +21,7 @@
  *
  * Security:
  *   - Plugin RPC routes verify session tokens or launch tokens
- *   - Management routes should be behind internal auth (scaffolded)
+ *   - Management routes require an authenticated internal principal (SF-002)
  *   - Capability grants are checked before every tool invocation
  *   - Revoked plugins are rejected at every route
  */
@@ -32,6 +32,7 @@ import { type IncomingMessage } from "node:http";
 import { respondJson, readJsonBody, startHttpService } from "@manasvi/service-runtime";
 import {
   InternalTokenService,
+  PrincipalResolver,
   buildServicePrincipalReference
 } from "@manasvi/auth";
 import { HttpPolicyClient } from "@manasvi/policy-sdk";
@@ -52,6 +53,7 @@ import {
 } from "@manasvi/contracts";
 
 import { loadExtensionRuntimeConfig } from "./config.js";
+import { isManagementRoute } from "./management-auth.js";
 import { PluginRegistry } from "./plugin-registry.js";
 import { CapabilityApprover } from "./capability-approver.js";
 import { PluginHost } from "./plugin-host.js";
@@ -86,6 +88,9 @@ async function main(): Promise<void> {
       }
     }
   );
+  // SF-002: management routes (/plugins/*) must be authenticated. Plugin RPC
+  // routes use their own launch/session-token verification and are gated above.
+  const resolver = new PrincipalResolver(tokenService);
   const policyClient = new HttpPolicyClient({
     baseUrl: config.policyServiceBaseUrl,
     getAuthToken: () =>
@@ -266,7 +271,20 @@ async function main(): Promise<void> {
         return true;
       }
 
-      // ── Management API ───────────────────────────────────────────────────
+      // ── Management API (SF-002: internal auth required) ──────────────────
+
+      // Every /plugins management route requires an authenticated internal
+      // principal. Without this, any network actor could register, approve, and
+      // start plugins, defeating the plugin isolation model.
+      if (isManagementRoute(url)) {
+        const principal = resolver.resolveFromHttpHeaders(req.headers, {
+          requireAuthentication: true
+        });
+        if (!principal.ok || !principal.context) {
+          respondJson(res, principal.statusCode ?? 401, { error: principal.errorCode });
+          return true;
+        }
+      }
 
       if (method === "POST" && url === "/plugins/register") {
         try {
