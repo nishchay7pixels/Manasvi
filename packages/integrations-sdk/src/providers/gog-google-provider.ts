@@ -1,9 +1,6 @@
 import { getGoogleCapability } from "../google-capabilities.js";
 import type { GogGoogleBackendConfig } from "../google-config.js";
-import {
-  GOOGLE_G2_WRITE_BLOCKED_CAPABILITY_IDS,
-  serviceAuthError
-} from "../google-capability-inputs.js";
+import { serviceAuthError } from "../google-capability-inputs.js";
 import type {
   GoogleCapabilityExecutionRequest,
   GoogleCapabilityExecutionResult,
@@ -136,14 +133,14 @@ export class GogGoogleProvider implements GoogleProvider {
       };
     }
 
-    if ((GOOGLE_G2_WRITE_BLOCKED_CAPABILITY_IDS as readonly string[]).includes(request.capabilityId)) {
+    if (capability.requiresApproval && request.approval?.approved !== true) {
       return {
         ok: false,
         capabilityId: request.capabilityId,
         provider: this.id,
         status: "blocked",
         warnings: [],
-        errors: [`Capability ${request.capabilityId} requires policy and approval before gog execution.`],
+        errors: [`Capability ${request.capabilityId} requires verified policy approval before gog execution.`],
         audit: { ...auditBase, executed: false, status: "blocked" }
       };
     }

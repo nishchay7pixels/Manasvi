@@ -8,10 +8,10 @@ describe("Google foundation CLI snapshot", () => {
   test("status data includes mode, backend, and disabled services", () => {
     const snapshot = buildGoogleFoundationSnapshot();
     assert.equal(snapshot.integration, "google");
-    assert.equal(snapshot.mode, "native");
-    assert.equal(snapshot.defaultBackend, "native");
+    assert.equal(snapshot.mode, "gog");
+    assert.equal(snapshot.defaultBackend, "gog");
     assert.equal(snapshot.services.gmail?.enabled, false);
-    assert.equal(snapshot.services.gmail?.backend, "native");
+    assert.equal(snapshot.services.gmail?.backend, "gog");
   });
 
   test("does not claim real connection or execution", () => {

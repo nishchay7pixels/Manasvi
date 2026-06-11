@@ -8,6 +8,7 @@ import type {
 } from "@manasvi/contracts";
 
 import { InMemoryTrustClassifiedMemoryPlane, MemoryPlaneError } from "./memory-plane.js";
+import { LocalHashEmbedder } from "./embedding.js";
 
 function context(): ResolvedPrincipalContext {
   return {
@@ -515,4 +516,66 @@ test("durable persistence: records survive a simulated restart", async () => {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("semantic ranking orders candidates by query relevance (provenance preserved)", () => {
+  const plane = new InMemoryTrustClassifiedMemoryPlane({
+    serviceName: "memory-service",
+    encryptionKey: "manasvi-local-memory-encryption-key",
+    encryptionKeyRef: "memory-key:local",
+    ttlByClass: {
+      EPHEMERAL_SESSION: undefined,
+      USER_DURABLE: undefined,
+      ORG_SHARED_TRUSTED: undefined,
+      UNTRUSTED_EXTERNAL: undefined,
+      AUDIT_ACTION_HISTORY: undefined
+    },
+    embedder: new LocalHashEmbedder()
+  });
+  const ctx = context();
+  const ns = "tenant/tenant-local/workspace/workspace-local/shared/notes";
+
+  const unrelated = plane.createRecord({
+    write: writeRequest({
+      memoryClass: "ORG_SHARED_TRUSTED",
+      namespace: ns,
+      trustClassification: "CONTROL_TRUSTED",
+      content: { text: "the quarterly revenue report is attached for review", data: {} }
+    }),
+    principalContext: ctx
+  });
+  const related = plane.createRecord({
+    write: writeRequest({
+      memoryClass: "ORG_SHARED_TRUSTED",
+      namespace: ns,
+      trustClassification: "CONTROL_TRUSTED",
+      content: { text: "your dentist appointment is booked for friday afternoon", data: {} }
+    }),
+    principalContext: ctx
+  });
+
+  const candidates = plane.contextCandidates({
+    request: {
+      schemaVersion: "1.0",
+      tenantId: "tenant-local",
+      workspaceId: "workspace-local",
+      actorPrincipal: ctx.actor,
+      callerPrincipal: ctx.caller,
+      queryText: "when is my dentist appointment",
+      maxPerClass: 5,
+      trace: writeRequest().trace
+    },
+    principalContext: ctx
+  });
+
+  const ids = candidates.records.map((r) => r.recordId);
+  assert.ok(ids.includes(related.recordId) && ids.includes(unrelated.recordId));
+  // The dentist note must rank above the revenue note for this query.
+  assert.ok(
+    ids.indexOf(related.recordId) < ids.indexOf(unrelated.recordId),
+    "query-relevant memory should rank first"
+  );
+  // Provenance/trust still travel with the record.
+  const relatedOut = candidates.records.find((r) => r.recordId === related.recordId);
+  assert.equal(relatedOut?.trustClassification, "CONTROL_TRUSTED");
 });

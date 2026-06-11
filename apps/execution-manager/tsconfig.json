@@ -18,6 +18,9 @@
       "path": "../../packages/executor-sdk"
     },
     {
+      "path": "../../packages/mcp-bridge"
+    },
+    {
       "path": "../../packages/policy-sdk"
     },
     {

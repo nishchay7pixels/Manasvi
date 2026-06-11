@@ -31,6 +31,14 @@ export interface NormalizedGmailMessage {
   }>;
 }
 
+export interface NormalizedGmailMutationResult {
+  messageId?: string | undefined;
+  draftId?: string | undefined;
+  threadId?: string | undefined;
+  id?: string | undefined;
+  status?: string | undefined;
+}
+
 export interface NormalizedCalendarListResult {
   events: Array<{
     id: string;
@@ -42,6 +50,25 @@ export interface NormalizedCalendarListResult {
     attendees?: string[] | undefined;
     description?: string | undefined;
   }>;
+}
+
+export interface NormalizedCalendarMutationResult {
+  eventId: string;
+  calendarId?: string | undefined;
+  htmlLink?: string | undefined;
+  status?: string | undefined;
+  summary?: string | undefined;
+  startIso?: string | undefined;
+  endIso?: string | undefined;
+  attendeeCount?: number | undefined;
+  hasAttendees?: boolean | undefined;
+}
+
+export interface NormalizedCalendarDeleteResult {
+  eventId: string;
+  calendarId?: string | undefined;
+  deleted: boolean;
+  deletedAt: string;
 }
 
 export interface NormalizedDriveSearchResult {
@@ -196,6 +223,29 @@ function parseGmailMessage(parsed: unknown): GogParseResult<NormalizedGmailMessa
   };
 }
 
+function parseGmailMutation(parsed: unknown): GogParseResult<NormalizedGmailMutationResult> {
+  const object = objectValue(parsed) ?? objectValue(arrayFromShape(parsed, ["messages", "items", "results"])[0]);
+  if (!object) return { ok: false, warnings: [], errors: ["Could not parse gog Gmail mutation output."], parserStatus: "parser_error" };
+  const messageId = idFrom(object, ["messageId", "id"]);
+  const draftId = idFrom(object, ["draftId"]);
+  const threadId = stringValue(object.threadId);
+  if (!messageId && !draftId) {
+    return { ok: false, warnings: [], errors: ["Gmail mutation output did not include a messageId or draftId."], parserStatus: "parser_error" };
+  }
+  return {
+    ok: true,
+    data: {
+      ...(messageId ? { messageId, id: messageId } : {}),
+      ...(draftId ? { draftId, id: draftId } : {}),
+      ...(threadId ? { threadId } : {}),
+      ...(stringValue(object.status) ? { status: stringValue(object.status) } : {})
+    },
+    warnings: [],
+    errors: [],
+    parserStatus: "parsed"
+  };
+}
+
 function parseCalendarList(parsed: unknown): GogParseResult<NormalizedCalendarListResult> {
   const warnings: string[] = [];
   const events = arrayFromShape(parsed, ["events", "items", "results"]).flatMap((item) => {
@@ -218,6 +268,50 @@ function parseCalendarList(parsed: unknown): GogParseResult<NormalizedCalendarLi
     }];
   });
   return { ok: true, data: { events }, warnings, errors: [], parserStatus: "parsed" };
+}
+
+function parseCalendarMutation(parsed: unknown): GogParseResult<NormalizedCalendarMutationResult> {
+  const object = objectValue(parsed) ?? objectValue(arrayFromShape(parsed, ["events", "items", "results"])[0]);
+  if (!object) return { ok: false, warnings: [], errors: ["Could not parse gog Calendar mutation output."], parserStatus: "parser_error" };
+  const eventId = idFrom(object, ["eventId", "id"]);
+  if (!eventId) return { ok: false, warnings: [], errors: ["Calendar mutation output did not include an event id."], parserStatus: "parser_error" };
+  const attendees = stringArray(object.attendees);
+  const attendeeCount = typeof object.attendeeCount === "number" ? object.attendeeCount : attendees?.length;
+  return {
+    ok: true,
+    data: {
+      eventId,
+      ...(stringValue(object.calendarId) ? { calendarId: stringValue(object.calendarId) } : {}),
+      ...(stringValue(object.htmlLink ?? object.webUrl) ? { htmlLink: stringValue(object.htmlLink ?? object.webUrl) } : {}),
+      ...(stringValue(object.status) ? { status: stringValue(object.status) } : {}),
+      ...(stringValue(object.summary ?? object.title) ? { summary: stringValue(object.summary ?? object.title) } : {}),
+      ...(stringValue(object.start ?? object.startIso) ? { startIso: stringValue(object.start ?? object.startIso) } : {}),
+      ...(stringValue(object.end ?? object.endIso) ? { endIso: stringValue(object.end ?? object.endIso) } : {}),
+      ...(typeof attendeeCount === "number" ? { attendeeCount, hasAttendees: attendeeCount > 0 } : {})
+    },
+    warnings: [],
+    errors: [],
+    parserStatus: "parsed"
+  };
+}
+
+function parseCalendarDelete(parsed: unknown): GogParseResult<NormalizedCalendarDeleteResult> {
+  const object = objectValue(parsed) ?? objectValue(arrayFromShape(parsed, ["events", "items", "results"])[0]);
+  if (!object) return { ok: false, warnings: [], errors: ["Could not parse gog Calendar delete output."], parserStatus: "parser_error" };
+  const eventId = idFrom(object, ["eventId", "id"]);
+  if (!eventId) return { ok: false, warnings: [], errors: ["Calendar delete output did not include an event id."], parserStatus: "parser_error" };
+  return {
+    ok: true,
+    data: {
+      eventId,
+      ...(stringValue(object.calendarId) ? { calendarId: stringValue(object.calendarId) } : {}),
+      deleted: typeof object.deleted === "boolean" ? object.deleted : true,
+      deletedAt: stringValue(object.deletedAt) ?? new Date().toISOString()
+    },
+    warnings: [],
+    errors: [],
+    parserStatus: "parsed"
+  };
 }
 
 function parseDriveSearch(parsed: unknown): GogParseResult<NormalizedDriveSearchResult> {
@@ -305,8 +399,14 @@ export function parseGogOutput(parser: GogOutputParserId, stdout: string): GogPa
       return parseGmailSearch(json.value);
     case "gmail.message":
       return parseGmailMessage(json.value);
+    case "gmail.mutation":
+      return parseGmailMutation(json.value);
     case "calendar.list":
       return parseCalendarList(json.value);
+    case "calendar.mutation":
+      return parseCalendarMutation(json.value);
+    case "calendar.delete":
+      return parseCalendarDelete(json.value);
     case "drive.search":
       return parseDriveSearch(json.value);
     case "drive.read":

@@ -18,6 +18,7 @@
     "@manasvi/contracts": "workspace:*",
     "@manasvi/durable-store": "workspace:*",
     "@manasvi/executor-sdk": "workspace:*",
+    "@manasvi/mcp-bridge": "workspace:*",
     "@manasvi/policy-sdk": "workspace:*",
     "@manasvi/secrets-sdk": "workspace:*",
     "@manasvi/sandbox-runtime": "workspace:*",

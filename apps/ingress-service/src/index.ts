@@ -300,6 +300,8 @@ async function main(): Promise<void> {
 
   const APPROVAL_ACK_PHRASES = ["thanks! on it", "got it, on it", "sure, working on it"] as const;
   const DENIAL_ACK_PHRASES = ["okie, won't do that!", "got it, won't!", "alright, skipping that"] as const;
+  const TELEGRAM_STILL_WORKING_TEXT =
+    "I received your message and I'm still working on it. This Telegram reply window timed out before the final result was ready.";
 
   function pickApprovalAck(): string {
     const msg = APPROVAL_ACK_PHRASES[approvalAckIdx % APPROVAL_ACK_PHRASES.length]!;
@@ -560,7 +562,7 @@ async function main(): Promise<void> {
           }
           const replyText = orchestratorResult
             ? extractResponseTextFromOrchestratorResult(orchestratorResult)
-            : "I received your message, but I could not produce a response in time.";
+            : TELEGRAM_STILL_WORKING_TEXT;
           const approvalOptions = Boolean(orchestratorResult && isAwaitingApprovalResult(orchestratorResult));
 
           if (normalized.replyTarget?.chatId) {
@@ -590,7 +592,8 @@ async function main(): Promise<void> {
               const recoveredResult = await pollForOrchestratorResult({
                 eventId: pollingAckEventId,
                 traceId: pollingTrace.traceId,
-                correlationId: pollingTrace.correlationId
+                correlationId: pollingTrace.correlationId,
+                timeoutMs: Math.max(config.replyPollTimeoutMs, 60000)
               });
               if (recoveredResult) {
                 if (!isCallbackUpdate) {
@@ -615,7 +618,7 @@ async function main(): Promise<void> {
             try {
               const fallbackText =
                 isAbortError || isAuthPollingError
-                  ? "I received your message, but I could not produce a response in time."
+                  ? TELEGRAM_STILL_WORKING_TEXT
                   : "I hit an internal runtime error while processing that request. Please try again.";
               await sendTelegramMessage({
                 chatId: normalized.replyTarget.chatId,
@@ -965,7 +968,7 @@ async function main(): Promise<void> {
         }
         const replyText = orchestratorResult
           ? extractResponseTextFromOrchestratorResult(orchestratorResult)
-          : "I received your message, but I could not produce a response in time.";
+          : TELEGRAM_STILL_WORKING_TEXT;
         const approvalOptions = Boolean(orchestratorResult && isAwaitingApprovalResult(orchestratorResult));
         if (parsed.normalized.replyTarget?.chatId) {
           await sendTelegramMessage({

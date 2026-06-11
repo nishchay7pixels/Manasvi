@@ -16,6 +16,7 @@ import { FILESYSTEM_TOOL_SPECS, type FilesystemToolId } from "./tools/filesystem
 import { SESSION_TOOL_SPECS, type SessionToolId } from "./tools/sessions.js";
 import { MEMORY_TOOL_SPECS, type MemoryToolId } from "./tools/memory.js";
 import { WEB_TOOL_SPECS, type WebToolId } from "./tools/web.js";
+import { GITHUB_TOOL_SPECS, type GitHubToolId } from "./tools/github.js";
 import { UI_TOOL_SPECS, type UiToolId } from "./tools/ui.js";
 import { AUTOMATION_TOOL_SPECS, type AutomationToolId } from "./tools/automation.js";
 import { MESSAGING_TOOL_SPECS, type MessagingToolId } from "./tools/messaging.js";
@@ -152,6 +153,7 @@ export type BuiltInToolId =
   | SessionToolId
   | MemoryToolId
   | WebToolId
+  | GitHubToolId
   | UiToolId
   | AutomationToolId
   | MessagingToolId
@@ -203,6 +205,7 @@ export const BUILTIN_TOOL_SPECS: Record<BuiltInToolId, BuiltInToolSpec> = {
   ...SESSION_TOOL_SPECS,
   ...MEMORY_TOOL_SPECS,
   ...WEB_TOOL_SPECS,
+  ...GITHUB_TOOL_SPECS,
   ...UI_TOOL_SPECS,
   ...AUTOMATION_TOOL_SPECS,
   ...MESSAGING_TOOL_SPECS,
@@ -1079,20 +1082,32 @@ export function validateToolManifest(input: unknown): ToolManifest {
   return toolManifestSchema.parse(input);
 }
 
+// MCP tools (toolId `mcp:<server>:<tool>`) accept arbitrary JSON arguments and
+// return arbitrary content. The MCP server validates its own arguments and
+// reports errors, so we pass an object through rather than enforcing a schema
+// Manasvi does not own. Governance still happens via policy/intent/approval.
+const mcpPassthroughSchema = z.record(z.unknown());
+
 export function validateToolInput(toolId: string, input: unknown): Record<string, unknown> {
   const spec = getBuiltInToolSpec(toolId);
-  if (!spec) {
-    throw new Error(`No tool input validator registered for ${toolId}`);
+  if (spec) {
+    return spec.inputSchema.parse(input);
   }
-  return spec.inputSchema.parse(input);
+  if (toolId.startsWith("mcp:")) {
+    return mcpPassthroughSchema.parse(input ?? {});
+  }
+  throw new Error(`No tool input validator registered for ${toolId}`);
 }
 
 export function validateToolOutput(toolId: string, output: unknown): Record<string, unknown> {
   const spec = getBuiltInToolSpec(toolId);
-  if (!spec) {
-    throw new Error(`No tool output validator registered for ${toolId}`);
+  if (spec) {
+    return spec.outputSchema.parse(output);
   }
-  return spec.outputSchema.parse(output);
+  if (toolId.startsWith("mcp:")) {
+    return mcpPassthroughSchema.parse(output ?? {});
+  }
+  throw new Error(`No tool output validator registered for ${toolId}`);
 }
 
 export function createGovernedToolInvocation(input: Omit<ToolInvocationRequest, "schemaVersion" | "invocationId">): ToolInvocationRequest {

@@ -20,10 +20,17 @@ import {
   IntegrationAccountStore,
   OAuthFlowService,
   OAuthStateStore,
+  GogGoogleProvider,
+  NativeGoogleProvider,
+  createGoogleIntegrationConfigForMode,
+  executeGoogleCapability,
   buildGoogleAuthorizationSnapshot,
   buildGooglePermissionAuditEvent,
   checkGoogleActionPermission,
   createGoogleConnector,
+  GitHubReadConnector,
+  GitHubReadError,
+  type IntegrationAccountRecord,
   type GmailRecipient
 } from "@manasvi/integrations-sdk";
 import { z } from "zod";
@@ -79,6 +86,17 @@ const googlePermissionCheckSchema = z.object({
   tenantId: z.string().min(1).default("tenant-local"),
   workspaceId: z.string().min(1).default("workspace-local"),
   pluginId: z.string().min(1).optional()
+});
+
+const githubReposSchema = z.object({
+  perPage: z.number().int().positive().max(100).optional(),
+  sort: z.enum(["created", "updated", "pushed", "full_name"]).optional()
+});
+const githubIssuesSchema = z.object({
+  owner: z.string().min(1),
+  repo: z.string().min(1),
+  state: z.enum(["open", "closed", "all"]).optional(),
+  perPage: z.number().int().positive().max(100).optional()
 });
 
 const gmailListSchema = z.object({
@@ -369,10 +387,100 @@ async function main(): Promise<void> {
   const gmailWrite = new GmailWriteConnector(new FetchGmailApiClient());
   const calendar = new CalendarReadConnector(new FetchCalendarApiClient());
   const calendarWrite = new CalendarWriteConnector(new FetchCalendarApiClient());
+  const googleRuntimeMode = process.env.GOOGLE_INTEGRATION_MODE === "native" || process.env.GOOGLE_INTEGRATION_MODE === "mixed"
+    ? process.env.GOOGLE_INTEGRATION_MODE
+    : "gog";
+  const googleRouterConfig = createGoogleIntegrationConfigForMode(googleRuntimeMode);
+  for (const service of Object.keys(googleRouterConfig.services) as Array<keyof typeof googleRouterConfig.services>) {
+    googleRouterConfig.services[service] = {
+      ...(googleRouterConfig.services[service] ?? {}),
+      enabled: true,
+      backend: googleRuntimeMode === "mixed" ? googleRouterConfig.services[service]?.backend ?? googleRouterConfig.defaultBackend : googleRouterConfig.defaultBackend,
+      read: true,
+      write: true
+    };
+  }
+  const gogProvider = new GogGoogleProvider(googleRouterConfig.backends?.gog ? { config: googleRouterConfig.backends.gog } : {});
+  const nativeProvider = new NativeGoogleProvider(googleRouterConfig.backends?.native ? { config: googleRouterConfig.backends.native } : {});
 
   // Maps Zod-parsed recipients (name?: string | undefined) to GmailRecipient (exactOptionalPropertyTypes)
   const toGmailRecipients = (list: Array<{ email: string; name?: string | undefined }>): GmailRecipient[] =>
     list.map((r) => r.name !== undefined ? { email: r.email, name: r.name } : { email: r.email });
+
+  const gogAccountRecord = (): IntegrationAccountRecord => ({
+    accountId: "google:gog",
+    providerId: "google",
+    connectorId: "google",
+    providerAccountId: "gog",
+    status: "connected",
+    scopesGranted: [],
+    tokenReference: null,
+    refreshTokenReference: null,
+    tokenExpiresAt: null,
+    lastAuthAt: null,
+    lastRefreshAt: null,
+    lastError: null,
+    revokedAt: null,
+    disconnectedAt: null,
+    metadata: { backend: "gog" },
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  });
+
+  const shouldUseGogRouter = (service: "gmail" | "calendar"): boolean =>
+    googleRouterConfig.services[service]?.backend === "gog";
+
+  const executeApprovedGoogleCapability = async (
+    capabilityId: string,
+    capabilityInput: Record<string, unknown>,
+    input: { actorPrincipalId: string; actorPrincipalType: "human_user" | "agent" | "plugin"; approvalState?: "approved" | "not_required" | undefined },
+    requestTrace: { traceId: string; correlationId: string }
+  ) => {
+    const request = {
+      capabilityId,
+      input: capabilityInput,
+      principal: { id: input.actorPrincipalId, type: input.actorPrincipalType },
+      correlationId: requestTrace.correlationId,
+      ...(input.approvalState === "approved"
+        ? { approval: { approved: true, approvalId: `gateway:${requestTrace.correlationId}`, approvedAt: new Date().toISOString(), approvedBy: input.actorPrincipalId } }
+        : {})
+    };
+    return executeGoogleCapability(request, { config: googleRouterConfig, providers: { gog: gogProvider, native: nativeProvider } });
+  };
+
+  const respondGoogleCapabilityResult = (
+    response: Parameters<typeof respondJson>[0],
+    connector: "gmail-write" | "calendar-write",
+    successStatus: number,
+    result: Awaited<ReturnType<typeof executeApprovedGoogleCapability>>
+  ): boolean => {
+    if (!result.ok) {
+      respondJson(response, result.status === "not_connected" || result.status === "not_configured" ? 503 : result.status === "blocked" ? 403 : 502, {
+        schemaVersion: CONTRACT_SCHEMA_VERSION,
+        providerId: "google",
+        connector,
+        error: {
+          code: `GOOGLE_${result.status.toUpperCase()}`,
+          message: result.errors[0] ?? `Google capability ${result.capabilityId} failed with status ${result.status}.`,
+          capabilityId: result.capabilityId,
+          backend: result.provider,
+          status: result.status,
+          warnings: result.warnings,
+          nextSteps: result.nextSteps ?? []
+        }
+      });
+      return true;
+    }
+    respondJson(response, successStatus, {
+      schemaVersion: CONTRACT_SCHEMA_VERSION,
+      providerId: "google",
+      connector,
+      result: result.data ?? {},
+      backend: result.provider,
+      capabilityId: result.capabilityId
+    });
+    return true;
+  };
 
   const clientIdPrefix = config.googleOAuthClientId.slice(0, 18);
   const clientIdSuffix = config.googleOAuthClientId.slice(-12);
@@ -1174,6 +1282,9 @@ async function main(): Promise<void> {
           });
           return { allowed: false as const, account: null };
         }
+        if (shouldUseGogRouter("gmail")) {
+          return { allowed: true as const, account: account ?? gogAccountRecord(), accessToken: "" };
+        }
         if (!account?.tokenReference) {
           respondJson(res, 400, { schemaVersion: CONTRACT_SCHEMA_VERSION, error: "Google integration token reference missing" });
           return { allowed: false as const, account: null };
@@ -1224,6 +1335,16 @@ async function main(): Promise<void> {
         const input = gmailCreateDraftSchema.parse(await readJsonBody(req));
         const gate = await runGmailWritePermission(input, "gmail.draft.create");
         if (!gate.allowed) return true;
+        if (shouldUseGogRouter("gmail")) {
+          const result = await executeApprovedGoogleCapability("google.gmail.draft", {
+            to: input.to.map((recipient) => recipient.email),
+            ...(input.cc ? { cc: input.cc.map((recipient) => recipient.email) } : {}),
+            ...(input.bcc ? { bcc: input.bcc.map((recipient) => recipient.email) } : {}),
+            subject: input.subject,
+            ...(input.contentType === "text/html" ? { bodyHtml: input.body } : { bodyText: input.body })
+          }, input, trace);
+          return respondGoogleCapabilityResult(res, "gmail-write", 201, result);
+        }
         audit.emit({
           producingService: "api-gateway", eventType: "tool.invoked", severity: "info",
           traceId: trace.traceId, correlationId: trace.correlationId,
@@ -1263,6 +1384,16 @@ async function main(): Promise<void> {
         const input = gmailReplyDraftSchema.parse(await readJsonBody(req));
         const gate = await runGmailWritePermission(input, "gmail.draft.reply");
         if (!gate.allowed) return true;
+        if (shouldUseGogRouter("gmail")) {
+          const result = await executeApprovedGoogleCapability("google.gmail.draft", {
+            to: input.to.map((recipient) => recipient.email),
+            ...(input.cc ? { cc: input.cc.map((recipient) => recipient.email) } : {}),
+            subject: input.subject,
+            ...(input.contentType === "text/html" ? { bodyHtml: input.body } : { bodyText: input.body }),
+            replyToMessageId: input.inReplyToMessageId
+          }, input, trace);
+          return respondGoogleCapabilityResult(res, "gmail-write", 201, result);
+        }
         audit.emit({
           producingService: "api-gateway", eventType: "tool.invoked", severity: "info",
           traceId: trace.traceId, correlationId: trace.correlationId,
@@ -1305,6 +1436,16 @@ async function main(): Promise<void> {
         // gmail.message.send always returns require_approval — gate enforces it
         const gate = await runGmailWritePermission(input, "gmail.message.send");
         if (!gate.allowed) return true;
+        if (shouldUseGogRouter("gmail")) {
+          const result = await executeApprovedGoogleCapability("google.gmail.send", {
+            to: input.to.map((recipient) => recipient.email),
+            ...(input.cc ? { cc: input.cc.map((recipient) => recipient.email) } : {}),
+            ...(input.bcc ? { bcc: input.bcc.map((recipient) => recipient.email) } : {}),
+            subject: input.subject,
+            ...(input.contentType === "text/html" ? { bodyHtml: input.body } : { bodyText: input.body })
+          }, input, trace);
+          return respondGoogleCapabilityResult(res, "gmail-write", 200, result);
+        }
         let accessToken = gate.accessToken;
         let account = gate.account;
         audit.emit({
@@ -1829,6 +1970,9 @@ async function main(): Promise<void> {
           });
           return { allowed: false as const, account: null };
         }
+        if (shouldUseGogRouter("calendar")) {
+          return { allowed: true as const, account: account ?? gogAccountRecord(), accessToken: "" };
+        }
         if (!account?.tokenReference) {
           respondJson(res, 400, { schemaVersion: CONTRACT_SCHEMA_VERSION, error: "Google integration token reference missing" });
           return { allowed: false as const, account: null };
@@ -1904,6 +2048,19 @@ async function main(): Promise<void> {
         const actionId = hasAttendees ? "calendar.event.create_with_attendees" : "calendar.event.create";
         const gate = await runCalendarWritePermission(input, actionId);
         if (!gate.allowed) return true;
+        if (shouldUseGogRouter("calendar")) {
+          const result = await executeApprovedGoogleCapability("google.calendar.create", {
+            calendarId: input.calendarId,
+            title: input.summary,
+            start: input.startDateTime,
+            end: input.endDateTime,
+            ...(input.timeZone ? { timezone: input.timeZone } : {}),
+            ...(input.location ? { location: input.location } : {}),
+            ...(input.description ? { description: input.description } : {}),
+            ...(input.attendees ? { attendees: input.attendees.map((attendee) => attendee.email) } : {})
+          }, input, trace);
+          return respondGoogleCapabilityResult(res, "calendar-write", 201, result);
+        }
         audit.emit({
           producingService: "api-gateway", eventType: "tool.invoked", severity: "info",
           traceId: trace.traceId, correlationId: trace.correlationId,
@@ -1961,6 +2118,23 @@ async function main(): Promise<void> {
         const actionId = hasAttendeeMutation ? "calendar.event.update_attendees" : "calendar.event.update";
         const gate = await runCalendarWritePermission(input, actionId);
         if (!gate.allowed) return true;
+        if (shouldUseGogRouter("calendar")) {
+          const patch = {
+            ...(input.summary ? { title: input.summary } : {}),
+            ...(input.startDateTime ? { start: input.startDateTime } : {}),
+            ...(input.endDateTime ? { end: input.endDateTime } : {}),
+            ...(input.timeZone ? { timezone: input.timeZone } : {}),
+            ...(input.location !== undefined ? { location: input.location } : {}),
+            ...(input.description !== undefined ? { description: input.description } : {}),
+            ...(input.attendeesToAdd ? { attendees: input.attendeesToAdd.map((attendee) => attendee.email) } : {})
+          };
+          const result = await executeApprovedGoogleCapability("google.calendar.update", {
+            calendarId: input.calendarId,
+            eventId: input.eventId,
+            patch
+          }, input, trace);
+          return respondGoogleCapabilityResult(res, "calendar-write", 200, result);
+        }
         audit.emit({
           producingService: "api-gateway", eventType: "tool.invoked", severity: "info",
           traceId: trace.traceId, correlationId: trace.correlationId,
@@ -2015,6 +2189,13 @@ async function main(): Promise<void> {
         const input = calendarDeleteEventSchema.parse(await readJsonBody(req));
         const gate = await runCalendarWritePermission(input, "calendar.event.delete");
         if (!gate.allowed) return true;
+        if (shouldUseGogRouter("calendar")) {
+          const result = await executeApprovedGoogleCapability("google.calendar.delete", {
+            calendarId: input.calendarId,
+            eventId: input.eventId
+          }, input, trace);
+          return respondGoogleCapabilityResult(res, "calendar-write", 200, result);
+        }
         audit.emit({
           producingService: "api-gateway", eventType: "tool.invoked", severity: "info",
           traceId: trace.traceId, correlationId: trace.correlationId,
@@ -2041,6 +2222,66 @@ async function main(): Promise<void> {
           payload: { providerId: "google", actionId: "calendar.event.delete", eventId: result.eventId, calendarId: result.calendarId, deletedAt: result.deletedAt }
         });
         respondJson(res, 200, { schemaVersion: CONTRACT_SCHEMA_VERSION, providerId: "google", connector: "calendar-write", result });
+        return true;
+      }
+
+      // ── GitHub read integration ───────────────────────────────────────────
+      // Governance for these happens on the tool path (policy/approval/intent)
+      // before the sandbox handler calls here. This endpoint just holds the
+      // token and performs the read. Returns a clear error when unconfigured.
+      if (
+        req.method === "POST" &&
+        (reqUrl.pathname === "/integrations/github/repos" || reqUrl.pathname === "/integrations/github/issues")
+      ) {
+        if (!config.githubToken) {
+          respondJson(res, 503, {
+            schemaVersion: CONTRACT_SCHEMA_VERSION,
+            providerId: "github",
+            error: "GITHUB_NOT_CONFIGURED",
+            message: "Set GITHUB_TOKEN on the api-gateway to enable GitHub integration."
+          });
+          return true;
+        }
+        const github = new GitHubReadConnector(config.githubToken);
+        const isRepos = reqUrl.pathname === "/integrations/github/repos";
+        const input = (isRepos ? githubReposSchema : githubIssuesSchema).parse(await readJsonBody(req));
+        audit.emit({
+          producingService: "api-gateway",
+          eventType: "tool.invoked",
+          severity: "info",
+          traceId: trace.traceId,
+          correlationId: trace.correlationId,
+          reasonCodes: [isRepos ? "github_list_repos_requested" : "github_list_issues_requested"],
+          payload: { providerId: "github" }
+        });
+        try {
+          const result = isRepos
+            ? await github.listRepos(input as z.infer<typeof githubReposSchema>)
+            : await github.listIssues(input as z.infer<typeof githubIssuesSchema>);
+          audit.emit({
+            producingService: "api-gateway",
+            eventType: "tool.completed",
+            severity: "info",
+            traceId: trace.traceId,
+            correlationId: trace.correlationId,
+            reasonCodes: [isRepos ? "github_list_repos_completed" : "github_list_issues_completed"],
+            payload: { providerId: "github" }
+          });
+          respondJson(res, 200, {
+            schemaVersion: CONTRACT_SCHEMA_VERSION,
+            providerId: "github",
+            connector: "github-read",
+            result
+          });
+        } catch (error) {
+          const status = error instanceof GitHubReadError ? error.status : 502;
+          respondJson(res, status >= 400 && status < 600 ? status : 502, {
+            schemaVersion: CONTRACT_SCHEMA_VERSION,
+            providerId: "github",
+            error: "GITHUB_UPSTREAM_ERROR",
+            message: error instanceof Error ? error.message : "GitHub request failed"
+          });
+        }
         return true;
       }
 

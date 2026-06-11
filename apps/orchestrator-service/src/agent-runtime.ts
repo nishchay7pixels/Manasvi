@@ -39,6 +39,7 @@ import {
 import { buildExecutionIntentFromPolicy } from "./intent-planner.js";
 import { buildModelInvocationRequest } from "./model-integration.js";
 import { queryPolicyForOrchestration } from "./policy-integration.js";
+import { runSubagent } from "./subagent.js";
 import {
   type PendingClarificationStore,
   createClarificationDecision,
@@ -78,6 +79,16 @@ interface ToolExecutionFailureInfo {
   code?: string;
   message?: string;
 }
+
+interface SubagentSpawnInput {
+  operation: "spawn";
+  goal: string;
+  allowedToolIds?: string[];
+  maxIterations?: number;
+  parentSessionId?: string;
+}
+
+const SUBAGENT_TOOL_REFS = new Set(["tool:subagents", "tool:sessions-spawn"]);
 
 export interface PlannerModelProvider {
   invokePlanner(input: {
@@ -211,6 +222,10 @@ function isApprovalRequiredExecutionFailure(execution: ToolExecutionResponse): b
   return typeof code === "string" && code.endsWith("APPROVAL_REQUIRED");
 }
 
+function isSubagentToolEntry(toolEntry: ToolRegistryEntry): boolean {
+  return SUBAGENT_TOOL_REFS.has(toolEntry.manifest.runtimeBinding.toolRef);
+}
+
 export interface GovernedAgentRuntimeDependencies {
   policyClient: PolicyClient;
   memoryClient: Pick<HttpMemoryClient, "getContextCandidates">;
@@ -245,6 +260,7 @@ export interface AgentRuntimeRunInput {
     parentTraceId?: string;
   };
   sessionId?: string;
+  depth?: number;
   config?: Partial<AgentLoopConfig>;
   approvalSimulation?: "pending" | "approved" | "rejected";
 }
@@ -405,6 +421,7 @@ export class GovernedAgentRuntime {
     let state: AgentRuntimeState = "initialized";
     let iterations = 0;
     let consecutiveFailures = 0;
+    let subagentsSpawned = 0;
     const proposalAttempts = new Map<string, number>();
     const lastCompletedToolOutputByProposal = new Map<string, unknown>();
     const transitions: AgentRunRecord["transitions"] = [];
@@ -431,6 +448,34 @@ export class GovernedAgentRuntime {
       contextTraceId: assembledContext.trace.traceId,
       chunks: assembledContext.chunks.length
     });
+
+    const runAuthorizedSubagentProposal = async (toolInput: Record<string, unknown>) => {
+      const spawnInput = toolInput as unknown as SubagentSpawnInput;
+      if (subagentsSpawned >= config.maxSubagentsPerTurn) {
+        return {
+          operation: "spawn" as const,
+          success: false,
+          status: "refused",
+          responseText: "Subagent limit reached for this turn.",
+          summary: "Subagent limit reached for this turn."
+        };
+      }
+      subagentsSpawned += 1;
+      const remainingParentIterations = Math.max(1, config.maxIterations - iterations);
+      return runSubagent({
+        deps: this.deps,
+        tenantId: input.tenantId,
+        workspaceId: input.workspaceId,
+        principalContext,
+        trace: input.trace,
+        goal: spawnInput.goal,
+        ...(spawnInput.allowedToolIds ? { allowedToolIds: spawnInput.allowedToolIds } : {}),
+        maxIterations: Math.min(spawnInput.maxIterations ?? config.maxSubagentIterations, config.maxSubagentIterations, remainingParentIterations),
+        parentSessionId: spawnInput.parentSessionId ?? assembledContext.session.sessionId,
+        depth: (input.depth ?? 0) + 1,
+        maxDepth: config.maxSubagentDepth
+      });
+    };
 
     let finalOutcome: AgentRunRecord["outcome"] = {
       status: "failed",
@@ -953,6 +998,35 @@ export class GovernedAgentRuntime {
           intents[intents.length - 1] = intent;
         }
 
+        if (isSubagentToolEntry(toolEntry)) {
+          transition("awaiting_execution", "subagent_run_requested", {
+            intentId: intent.intentId
+          });
+          const subagentResult = await runAuthorizedSubagentProposal(validatedInput);
+          validateToolOutput(toolEntry.toolId, subagentResult);
+          observations.push(
+            this.createObservation({
+              type: subagentResult.success ? "tool_result" : "execution_result",
+              summary: subagentResult.success ? "Subagent run completed" : "Subagent run did not complete",
+              trustClassification: "MODEL_INTERMEDIATE",
+              data: {
+                toolId: toolEntry.toolId,
+                executionStatus: subagentResult.success ? "completed" : "failed",
+                output: subagentResult
+              },
+              trace: input.trace
+            })
+          );
+          transition("ingesting_observation", "subagent_result_ingested", {
+            intentId: intent.intentId,
+            subagentId: subagentResult.subagentId,
+            status: subagentResult.status
+          });
+          lastCompletedToolOutputByProposal.set(proposalKey, subagentResult);
+          assembledContext = this.injectObservationIntoContext(assembledContext, observations[observations.length - 1]!);
+          continue;
+        }
+
         transition("awaiting_execution", "execution_requested", {
           intentId: intent.intentId
         });
@@ -1051,6 +1125,34 @@ export class GovernedAgentRuntime {
       transition("awaiting_execution", "execution_requested", {
         intentId: intent.intentId
       });
+      if (isSubagentToolEntry(toolEntry)) {
+        transition("awaiting_execution", "subagent_run_requested", {
+          intentId: intent.intentId
+        });
+        const subagentResult = await runAuthorizedSubagentProposal(validatedInput);
+        validateToolOutput(toolEntry.toolId, subagentResult);
+        observations.push(
+          this.createObservation({
+            type: subagentResult.success ? "tool_result" : "execution_result",
+            summary: subagentResult.success ? "Subagent run completed" : "Subagent run did not complete",
+            trustClassification: "MODEL_INTERMEDIATE",
+            data: {
+              toolId: toolEntry.toolId,
+              executionStatus: subagentResult.success ? "completed" : "failed",
+              output: subagentResult
+            },
+            trace: input.trace
+          })
+        );
+        transition("ingesting_observation", "subagent_result_ingested", {
+          intentId: intent.intentId,
+          subagentId: subagentResult.subagentId,
+          status: subagentResult.status
+        });
+        lastCompletedToolOutputByProposal.set(proposalKey, subagentResult);
+        assembledContext = this.injectObservationIntoContext(assembledContext, observations[observations.length - 1]!);
+        continue;
+      }
       const artifactResult = await this.deps.issueSystemArtifact(intent);
       const contract = buildGovernedToolExecutionContract({
         manifest: toolEntry.manifest,

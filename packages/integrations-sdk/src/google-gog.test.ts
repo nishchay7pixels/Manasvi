@@ -98,9 +98,20 @@ test("command builder builds expected args for read capabilities", () => {
   );
 });
 
-test("command builder rejects unknown, write, long query, invalid limit, and unsafe ids", () => {
+test("command builder builds expected args for approved write capabilities", () => {
+  assert.deepEqual(
+    buildGogCommand("google.gmail.send", { to: ["a@example.com"], subject: "Hi", bodyText: "Body" }).args,
+    ["--enable-commands", "gmail.send", "--no-input", "gmail", "send", "--to", "a@example.com", "--subject", "Hi", "--body", "Body", "--json"]
+  );
+  assert.deepEqual(
+    buildGogCommand("google.calendar.create", { title: "Meet", start: "2026-06-12T16:00:00+05:30", end: "2026-06-12T17:00:00+05:30" }).args,
+    ["--enable-commands", "calendar.create", "--no-input", "calendar", "create", "primary", "--summary", "Meet", "--from", "2026-06-12T16:00:00+05:30", "--to", "2026-06-12T17:00:00+05:30", "--send-updates", "none", "--json"]
+  );
+});
+
+test("command builder rejects unknown, unsupported write, long query, invalid limit, and unsafe ids", () => {
   assert.throws(() => buildGogCommand("google.gmail.nope", {}), /Unknown Google capability/);
-  assert.throws(() => buildGogCommand("google.gmail.send", {}), /requires policy and approval/);
+  assert.throws(() => buildGogCommand("google.sheets.append", {}), /not enabled for gog execution yet/);
   assert.throws(() => buildGogCommand("google.gmail.search", { query: "x".repeat(513) }), /at most 512/);
   assert.throws(() => buildGogCommand("google.gmail.search", { query: "ok", limit: 51 }), /between 1 and 50/);
   assert.throws(() => buildGogCommand("google.drive.read", { fileId: "abc;rm" }), /unsupported characters/);
@@ -113,6 +124,14 @@ test("output parsers parse JSON and reject invalid JSON", () => {
 
   const calendar = parseGogOutput("calendar.list", JSON.stringify({ events: [{ id: "e1", summary: "Meet" }] }));
   assert.equal(calendar.ok, true);
+
+  const send = parseGogOutput("gmail.mutation", JSON.stringify({ messageId: "m2", threadId: "t2" }));
+  assert.equal(send.ok, true);
+  assert.equal((send.data as { messageId: string }).messageId, "m2");
+
+  const event = parseGogOutput("calendar.mutation", JSON.stringify({ id: "e2", summary: "Meet" }));
+  assert.equal(event.ok, true);
+  assert.equal((event.data as { eventId: string }).eventId, "e2");
 
   const drive = parseGogOutput("drive.search", JSON.stringify({ files: [{ id: "f1", name: "Doc" }] }));
   assert.equal(drive.ok, true);
@@ -190,8 +209,8 @@ test("GogGoogleProvider executes read capability and includes audit metadata", a
   assert.equal(result.audit?.command, "gog");
 });
 
-test("GogGoogleProvider blocks write and returns not_connected when service auth missing", async () => {
-  const write = await provider().execute({ capabilityId: "google.gmail.send", input: {} });
+test("GogGoogleProvider blocks unapproved write and returns not_connected when service auth missing", async () => {
+  const write = await provider().execute({ capabilityId: "google.gmail.send", input: { to: ["a@example.com"], subject: "Hi", bodyText: "Body" } });
   assert.equal(write.status, "blocked");
 
   const missing = new GogGoogleProvider({
@@ -201,6 +220,21 @@ test("GogGoogleProvider blocks write and returns not_connected when service auth
   });
   const read = await missing.execute({ capabilityId: "google.gmail.search", input: { query: "in:inbox" } });
   assert.equal(read.status, "not_connected");
+});
+
+test("GogGoogleProvider executes approved Gmail write with allowlisted command", async () => {
+  let observedArgs: string[] = [];
+  const result = await provider(async (request) => {
+    observedArgs = [...request.args];
+    return processResult({ args: request.args, redactedArgs: request.args, stdout: JSON.stringify({ messageId: "m1", threadId: "t1" }) });
+  }).execute({
+    capabilityId: "google.gmail.send",
+    input: { to: ["a@example.com"], subject: "Hi", bodyText: "Body" },
+    approval: { approved: true, approvalId: "approval:test" }
+  });
+  assert.equal(result.status, "completed");
+  assert.equal(result.ok, true);
+  assert.deepEqual(observedArgs.slice(0, 6), ["--enable-commands", "gmail.send", "--no-input", "gmail", "send", "--to"]);
 });
 
 test("GogGoogleProvider returns parser_error and failed outcomes with audit", async () => {

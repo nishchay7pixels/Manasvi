@@ -37,6 +37,9 @@ export const orchestratorConfigSchema = baseServiceConfigSchema.extend({
   sessionRecentMessageLimit: z.number().int().positive().default(20),
   agentLoopMaxIterations: z.number().int().positive().max(20).default(6),
   agentLoopMaxConsecutiveFailures: z.number().int().positive().max(10).default(2),
+  agentLoopMaxSubagentDepth: z.number().int().nonnegative().max(5).default(2),
+  agentLoopMaxSubagentsPerTurn: z.number().int().positive().max(10).default(3),
+  agentLoopMaxSubagentIterations: z.number().int().positive().max(4).default(2),
   agentLoopStrictPlannerParsing: z.boolean().default(true),
   internalAuthIssuer: z.string().min(1).default("manasvi.internal.auth"),
   internalAuthAudience: z.string().min(1).default("manasvi.internal.services"),
@@ -102,6 +105,9 @@ export async function loadOrchestratorServiceConfig(): Promise<OrchestratorServi
       sessionRecentMessageLimit: Number(env.SESSION_RECENT_MESSAGE_LIMIT ?? 20),
       agentLoopMaxIterations: Number(env.AGENT_LOOP_MAX_ITERATIONS ?? 6),
       agentLoopMaxConsecutiveFailures: Number(env.AGENT_LOOP_MAX_CONSECUTIVE_FAILURES ?? 2),
+      agentLoopMaxSubagentDepth: Number(env.AGENT_LOOP_MAX_SUBAGENT_DEPTH ?? 2),
+      agentLoopMaxSubagentsPerTurn: Number(env.AGENT_LOOP_MAX_SUBAGENTS_PER_TURN ?? 3),
+      agentLoopMaxSubagentIterations: Number(env.AGENT_LOOP_MAX_SUBAGENT_ITERATIONS ?? 2),
       agentLoopStrictPlannerParsing: env.AGENT_LOOP_STRICT_PLANNER_PARSING !== "false",
       eventSigningSecretsByKeyId: (env.EVENT_SIGNING_KEYS ?? "")
         .split(",")

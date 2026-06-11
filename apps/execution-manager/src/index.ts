@@ -21,6 +21,7 @@ import {
 } from "@manasvi/secrets-sdk";
 import { validateExecutionAuthorization } from "@manasvi/executor-sdk";
 import { DurableConsumedSet } from "@manasvi/durable-store";
+import { McpHost, parseMcpServersConfig, isMcpToolRef } from "@manasvi/mcp-bridge";
 import { runSandboxedExecution } from "@manasvi/sandbox-runtime";
 import { join } from "node:path";
 import { validateToolInput, validateToolOutput } from "@manasvi/tool-sdk";
@@ -121,6 +122,27 @@ async function main(): Promise<void> {
     await consumedArtifactNonces.add(nonce, replayRetentionSeconds);
     await processedIdempotencyKeys.add(idempotencyToken, replayRetentionSeconds);
   };
+
+  // MCP host: spawns configured MCP servers and exposes their tools as governed
+  // Manasvi tools. Discovery is served to the orchestrator at GET /mcp/tools.
+  // Execution of mcp:* tools still flows through the full authorization chain
+  // below before reaching the host.
+  const mcpHost = new McpHost(parseMcpServersConfig(config.mcpServersJson));
+  if (mcpHost.enabled) {
+    const { manifests, errors } = await mcpHost.start();
+    console.log(
+      JSON.stringify({
+        timestamp: new Date().toISOString(),
+        level: errors.length > 0 ? "warn" : "info",
+        service: "execution-manager",
+        message: "MCP host started",
+        toolCount: manifests.length,
+        servers: manifests.map((m) => m.toolId),
+        errors
+      })
+    );
+  }
+
   const integrityAuditEvents: Array<Record<string, unknown>> = [];
 
   const appendIntegrityAudit = (event: Record<string, unknown>): void => {
@@ -174,6 +196,14 @@ async function main(): Promise<void> {
         respondJson(res, 200, {
           schemaVersion: CONTRACT_SCHEMA_VERSION,
           events: integrityAuditEvents
+        });
+        return true;
+      }
+      // MCP tool discovery for the orchestrator to register at startup.
+      if (req.method === "GET" && req.url === "/mcp/tools") {
+        respondJson(res, 200, {
+          schemaVersion: CONTRACT_SCHEMA_VERSION,
+          tools: mcpHost.getManifests()
         });
         return true;
       }
@@ -639,6 +669,57 @@ async function main(): Promise<void> {
               detail: decision
             }
           });
+          return true;
+        }
+        // MCP tools execute through the MCP host instead of the JS sandbox. They
+        // reach this point only after the same auth + policy chain as any tool.
+        if (isMcpToolRef(incoming.contract.manifest.runtimeBinding.toolRef)) {
+          const mcpRunId = `run:${Date.now()}:${Math.random().toString(16).slice(2, 10)}`;
+          await recordConsumed(
+            incoming.contract.artifact.artifactId,
+            incoming.contract.artifact.nonce,
+            idempotencyToken
+          );
+          if (incoming.dryRun) {
+            respondJson(res, 202, {
+              schemaVersion: CONTRACT_SCHEMA_VERSION,
+              accepted: true,
+              dryRun: true,
+              runId: mcpRunId,
+              intentId: incoming.contract.intent.intentId,
+              artifactId: incoming.contract.artifact.artifactId
+            });
+            return true;
+          }
+          try {
+            const mcpResult = await mcpHost.callByRef(
+              incoming.contract.manifest.runtimeBinding.toolRef,
+              validatedInput
+            );
+            const toolOutput = { text: mcpResult.text, isError: mcpResult.isError };
+            respondJson(res, 202, {
+              schemaVersion: CONTRACT_SCHEMA_VERSION,
+              accepted: true,
+              dryRun: false,
+              runId: mcpRunId,
+              intentId: incoming.contract.intent.intentId,
+              artifactId: incoming.contract.artifact.artifactId,
+              decision,
+              resultArtifact: {
+                status: mcpResult.isError ? "failed" : "completed",
+                result: toolOutput,
+                ...(mcpResult.isError ? { failure: { code: "MCP_TOOL_ERROR", message: mcpResult.text } } : {})
+              },
+              toolOutput
+            });
+          } catch (error) {
+            respondJson(res, 502, {
+              schemaVersion: CONTRACT_SCHEMA_VERSION,
+              accepted: false,
+              errorCode: "MCP_CALL_FAILED",
+              error: error instanceof Error ? error.message : "MCP tool call failed"
+            });
+          }
           return true;
         }
         const baseRuntimePolicy = deriveRuntimePolicy({

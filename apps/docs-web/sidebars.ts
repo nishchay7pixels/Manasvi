@@ -83,6 +83,7 @@ const sidebars: SidebarsConfig = {
             "tools/message-nodes-agents"
           ]
         },
+        "tools/mcp",
         "tools/troubleshooting"
       ]
     }
@@ -102,6 +103,7 @@ const sidebars: SidebarsConfig = {
         "concepts/approvals",
         "concepts/memory",
         "concepts/sessions",
+        "concepts/subagents",
         "concepts/plugins",
         "concepts/nodes"
       ]

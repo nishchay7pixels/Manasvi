@@ -14,7 +14,12 @@ import { plannerDecisionSchema } from "@manasvi/contracts";
 import type { ModelAdapter } from "@manasvi/model-adapter";
 import { InMemoryToolRegistry } from "@manasvi/tool-registry";
 
-import { AdapterBackedPlannerProvider, type PlannerModelProvider, GovernedAgentRuntime } from "./agent-runtime.js";
+import {
+  AdapterBackedPlannerProvider,
+  type GovernedAgentRuntimeDependencies,
+  type PlannerModelProvider,
+  GovernedAgentRuntime
+} from "./agent-runtime.js";
 import { InMemoryPendingClarificationStore } from "./clarification.js";
 
 function basePrincipalContext(): ResolvedPrincipalContext {
@@ -227,6 +232,7 @@ function createRuntime(options: {
   };
   createApprovalRequest?: (intent: AgentRunRecord["intents"][number]) => Promise<{ approvalRequestId: string }>;
   pendingClarifications?: InMemoryPendingClarificationStore;
+  executeToolContract?: GovernedAgentRuntimeDependencies["executeToolContract"];
 }) {
   const policyQueue = [...(options.policyDecisions ?? [basePolicyDecision()])];
   const runtime = new GovernedAgentRuntime({
@@ -279,8 +285,10 @@ function createRuntime(options: {
         tokenVersion: "1.0"
       }
     }),
-    executeToolContract: async () =>
-      options.executeResult ?? {
+    executeToolContract:
+      options.executeToolContract ??
+      (async () =>
+        options.executeResult ?? {
         resultArtifact: {
           status: "completed",
           result: {
@@ -292,7 +300,7 @@ function createRuntime(options: {
           query: "manasvi",
           results: [{ title: "Manasvi", url: "https://example.com", snippet: "secure runtime" }]
         }
-      },
+      }),
     ...(options.pendingClarifications ? { pendingClarifications: options.pendingClarifications } : {})
   });
   return runtime;
@@ -360,6 +368,95 @@ test("action proposal becomes intent and executes through governed path", async 
   assert.equal(run.outcome.status, "completed");
   assert.equal(run.intents.length, 1);
   assert.match(run.outcome.responseText ?? "", /observations=/);
+});
+
+test("subagent proposals are approval-gated and ingested without execution-manager dispatch", async () => {
+  let executeCalls = 0;
+  let approvalRequests = 0;
+  let childAvailableTools: string[] = [];
+  let parentSawSubagentObservation = false;
+  const runtime = createRuntime({
+    policyDecisions: [
+      basePolicyDecision({
+        decision: "REQUIRE_APPROVAL",
+        approvalRequired: true,
+        reasonCodes: ["SUBAGENT_SPAWN_REQUIRES_APPROVAL"]
+      })
+    ],
+    createApprovalRequest: async () => {
+      approvalRequests += 1;
+      return { approvalRequestId: `approval:${randomUUID()}` };
+    },
+    executeToolContract: async () => {
+      executeCalls += 1;
+      return {
+        resultArtifact: {
+          status: "completed",
+          result: {}
+        },
+        toolOutput: {}
+      };
+    },
+    plannerSequence: [
+      {
+        decision: {
+          decisionType: "action_proposal",
+          proposal: {
+            proposalType: "tool_invocation",
+            proposalId: "proposal:subagent-1",
+            toolId: "tool.subagents",
+            purpose: "Spawn a bounded research child.",
+            input: {
+              operation: "spawn",
+              goal: "Research only with web search.",
+              allowedToolIds: ["tool.web-search"],
+              maxIterations: 1
+            }
+          }
+        }
+      },
+      {
+        parser: (request) => {
+          childAvailableTools = request.availableTools.map((tool) => tool.toolId);
+          return {
+            decisionType: "final_response",
+            responseText: "Child found the answer."
+          };
+        }
+      },
+      {
+        parser: (request) => {
+          const subagentObservation = request.observations.find(
+            (observation) =>
+              observation.type === "tool_result" &&
+              observation.trustClassification === "MODEL_INTERMEDIATE" &&
+              (observation.data.output as { responseText?: string } | undefined)?.responseText === "Child found the answer."
+          );
+          parentSawSubagentObservation = Boolean(subagentObservation);
+          return {
+            decisionType: "final_response",
+            responseText: "Parent used child result."
+          };
+        }
+      }
+    ]
+  });
+
+  const run = await runRuntime(runtime, {
+    approvalSimulation: "approved",
+    config: {
+      maxIterations: 4,
+      maxSubagentIterations: 1
+    }
+  });
+
+  assert.equal(run.outcome.status, "completed");
+  assert.equal(run.outcome.responseText, "Parent used child result.");
+  assert.equal(approvalRequests, 1);
+  assert.equal(executeCalls, 0);
+  assert.deepEqual(childAvailableTools, ["tool.web-search"]);
+  assert.equal(parentSawSubagentObservation, true);
+  assert.equal(run.intents.length, 1);
 });
 
 test("calendar attendee strings are normalized before tool execution", async () => {
@@ -1031,7 +1128,7 @@ test("tool execution approval-required failure is converted into awaiting approv
   assert.equal(requestedApprovals[0]?.lifecycle, "pending_approval");
 });
 
-test("invalid planner output is rejected safely", async () => {
+test("invalid planner output degrades gracefully without execution", async () => {
   const runtime = createRuntime({
     plannerSequence: [
       {
@@ -1047,11 +1144,11 @@ test("invalid planner output is rejected safely", async () => {
       maxConsecutiveFailures: 1
     }
   });
-  assert.equal(run.outcome.status, "failed");
-  assert.equal(run.outcome.reasonCode, "MAX_ITERATIONS_REACHED");
+  assert.equal(run.outcome.status, "completed");
+  assert.equal(run.intents.length, 0);
 });
 
-test("iteration limit is enforced", async () => {
+test("iteration limit returns latest safe observation without execution", async () => {
   const runtime = createRuntime({
     plannerSequence: [
       {
@@ -1069,8 +1166,28 @@ test("iteration limit is enforced", async () => {
       maxConsecutiveFailures: 9
     }
   });
+  assert.equal(run.outcome.status, "completed");
+  assert.equal(run.intents.length, 0);
+});
+
+test("planner failures hard-fail before any execution intent", async () => {
+  const runtime = createRuntime({
+    plannerSequence: [
+      {
+        decision: {
+          decisionType: "unknown"
+        }
+      }
+    ]
+  });
+  const run = await runRuntime(runtime, {
+    config: {
+      maxConsecutiveFailures: 1
+    }
+  });
   assert.equal(run.outcome.status, "failed");
-  assert.equal(run.outcome.reasonCode, "MAX_ITERATIONS_REACHED");
+  assert.equal(run.outcome.reasonCode, "MAX_CONSECUTIVE_FAILURES");
+  assert.equal(run.intents.length, 0);
 });
 
 test("final response containing tool-like text does not create execution intent", async () => {

@@ -49,6 +49,10 @@ Memory retrieval is selective — the agent doesn't load everything on every tur
 
 This keeps the model's context window manageable and prevents irrelevant or low-trust content from cluttering the agent's attention.
 
+### Relevance ranking
+
+When picking candidate memories for a turn, the runtime ranks them by similarity to the current message, so the most relevant notes come first (it falls back to most-recent when there is no query text). Ranking is **order only** — it never changes a memory's trust class, its tenant/workspace boundary, or whether it can be promoted. A low-trust memory ranked highly is still low-trust, and untrusted content still cannot be promoted into a durable store. Ranking can be turned off with `MEMORY_SEMANTIC_RANKING=false`.
+
 ## Memory and security
 
 Memory writes are policy-controlled. The `memory-note-write` tool is subject to the same policy evaluation as any other tool. An agent running on behalf of a user cannot write to the `core` store — only operators can.

@@ -41,6 +41,7 @@ import { DurableAgentRunStore } from "./agent-run-store.js";
 import { InMemoryPendingClarificationStore } from "./clarification.js";
 import { resolveIngressEventSessionId } from "./ingress-event-session.js";
 import { buildExecutionIntentFromPolicy } from "./intent-planner.js";
+import { registerMcpTools } from "./mcp-tools.js";
 import { type HarnessEventResultRecord } from "./model-integration.js";
 import { queryPolicyForOrchestration } from "./policy-integration.js";
 
@@ -172,6 +173,16 @@ async function main(): Promise<void> {
   const harnessEventResults = new Map<string, HarnessEventResultRecord>();
   const executionIntents = new Map<string, z.infer<typeof executionIntentSchema>>();
   const toolRegistry = new InMemoryToolRegistry({ preloadBuiltIns: true });
+
+  // Register MCP tools discovered from the execution manager. They are governed
+  // exactly like built-in tools (policy/intent/approval); execution is routed
+  // back to the execution manager's MCP host.
+  await registerMcpTools({
+    executionManagerBaseUrl: config.executionManagerBaseUrl,
+    toolRegistry,
+    servicePrincipal: { principalId: `service:${config.serviceName}`, principalType: "service" }
+  });
+
   const harnessResultTtlMs = config.harnessEventResultTtlSeconds * 1000;
 
   const upsertHarnessEventResult = (record: HarnessEventResultRecord): void => {
@@ -575,6 +586,9 @@ async function main(): Promise<void> {
           config: {
             maxIterations: config.agentLoopMaxIterations,
             maxConsecutiveFailures: config.agentLoopMaxConsecutiveFailures,
+            maxSubagentDepth: config.agentLoopMaxSubagentDepth,
+            maxSubagentsPerTurn: config.agentLoopMaxSubagentsPerTurn,
+            maxSubagentIterations: config.agentLoopMaxSubagentIterations,
             strictPlannerParsing: config.agentLoopStrictPlannerParsing
           }
         });
@@ -854,6 +868,9 @@ async function main(): Promise<void> {
     sessionId: z.string().min(1).optional(),
     maxIterations: z.number().int().positive().max(20).optional(),
     maxConsecutiveFailures: z.number().int().positive().max(10).optional(),
+    maxSubagentDepth: z.number().int().nonnegative().max(5).optional(),
+    maxSubagentsPerTurn: z.number().int().positive().max(10).optional(),
+    maxSubagentIterations: z.number().int().positive().max(4).optional(),
     strictPlannerParsing: z.boolean().optional(),
     approvalSimulation: z.enum(["pending", "approved", "rejected"]).optional()
   });
@@ -1360,6 +1377,9 @@ async function main(): Promise<void> {
           config: {
             maxIterations: incoming.maxIterations ?? config.agentLoopMaxIterations,
             maxConsecutiveFailures: incoming.maxConsecutiveFailures ?? config.agentLoopMaxConsecutiveFailures,
+            maxSubagentDepth: incoming.maxSubagentDepth ?? config.agentLoopMaxSubagentDepth,
+            maxSubagentsPerTurn: incoming.maxSubagentsPerTurn ?? config.agentLoopMaxSubagentsPerTurn,
+            maxSubagentIterations: incoming.maxSubagentIterations ?? config.agentLoopMaxSubagentIterations,
             strictPlannerParsing: incoming.strictPlannerParsing ?? config.agentLoopStrictPlannerParsing
           },
           approvalSimulation: incoming.approvalSimulation ?? "pending"

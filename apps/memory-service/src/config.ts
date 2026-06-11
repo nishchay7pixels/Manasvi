@@ -21,7 +21,11 @@ export const memoryConfigSchema = baseServiceConfigSchema.extend({
   memoryEncryptionKeyRef: z.string().min(1).default("memory-key:local"),
   // Durable JSONL persistence for the memory plane. Unset = in-memory only
   // (data lost on restart). Sensitive-class content stays encrypted-at-rest.
-  persistenceFilePath: z.string().min(1).optional()
+  persistenceFilePath: z.string().min(1).optional(),
+  // Rank context candidates by similarity to the query when on (default). Falls
+  // back to recency when off or when a request has no query text. Ranking only —
+  // trust class, namespace, and promotion rules are unaffected.
+  semanticRankingEnabled: z.boolean().default(true)
 });
 
 export type MemoryServiceConfig = z.infer<typeof memoryConfigSchema>;
@@ -63,6 +67,7 @@ export async function loadMemoryServiceConfig(): Promise<MemoryServiceConfig> {
         (await secrets.optional("MEMORY_ENCRYPTION_KEY")) ??
         (profile === "local" ? "manasvi-local-memory-encryption-key" : await secrets.require("MEMORY_ENCRYPTION_KEY")),
       memoryEncryptionKeyRef: env.MEMORY_ENCRYPTION_KEY_REF ?? "memory-key:local",
+      semanticRankingEnabled: env.MEMORY_SEMANTIC_RANKING !== "false",
       ...(env.MEMORY_PERSISTENCE_FILE && env.MEMORY_PERSISTENCE_FILE.trim().length > 0
         ? { persistenceFilePath: env.MEMORY_PERSISTENCE_FILE.trim() }
         : {})
