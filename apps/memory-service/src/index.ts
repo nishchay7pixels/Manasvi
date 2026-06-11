@@ -16,6 +16,7 @@ import {
 import { HttpPolicyClient } from "@manasvi/policy-sdk";
 
 import { loadMemoryServiceConfig } from "./config.js";
+import { LocalHashEmbedder } from "./embedding.js";
 import { InMemoryTrustClassifiedMemoryPlane, MemoryPlaneError } from "./memory-plane.js";
 import { queryPolicyForMemory } from "./policy-integration.js";
 
@@ -62,7 +63,8 @@ async function main(): Promise<void> {
       UNTRUSTED_EXTERNAL: config.untrustedTtlSeconds,
       AUDIT_ACTION_HISTORY: undefined
     },
-    ...(config.persistenceFilePath ? { persistenceFilePath: config.persistenceFilePath } : {})
+    ...(config.persistenceFilePath ? { persistenceFilePath: config.persistenceFilePath } : {}),
+    ...(config.semanticRankingEnabled ? { embedder: new LocalHashEmbedder() } : {})
   });
   // Load durable state before serving requests (no-op when persistence disabled).
   await memoryPlane.load();

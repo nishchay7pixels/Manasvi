@@ -31,6 +31,8 @@ import {
   parseTenantWorkspaceNamespace
 } from "@manasvi/memory-sdk";
 
+import { cosineSimilarity, recordText, type Embedder } from "./embedding.js";
+
 export class MemoryPlaneError extends Error {
   constructor(
     public readonly code: string,
@@ -46,6 +48,8 @@ interface StoredRecord {
   encryptedContent?: string;
   encryptionIv?: string;
   encryptionTag?: string;
+  /** Embedding of the record content for semantic retrieval (ranking only). */
+  embedding?: number[];
 }
 
 export interface MemoryPlaneOptions {
@@ -60,6 +64,12 @@ export interface MemoryPlaneOptions {
    * the plane is in-memory only (previous behaviour).
    */
   persistenceFilePath?: string;
+  /**
+   * Optional embedder for semantic retrieval. When set, records are embedded at
+   * create time and context candidates are ranked by similarity to the query
+   * text. Ranking only — never affects trust class, namespace, or promotion.
+   */
+  embedder?: Embedder;
 }
 
 type PersistEntry =
@@ -401,6 +411,13 @@ export class InMemoryTrustClassifiedMemoryPlane {
     const stored: StoredRecord = {
       record: baseRecord
     };
+    // Embed from the plaintext content before it is cleared for encryption.
+    if (this.options.embedder) {
+      const text = recordText(baseRecord.content);
+      if (text.trim().length > 0) {
+        stored.embedding = this.options.embedder.embed(text);
+      }
+    }
     if (isSensitiveMemoryClass(parsed.memoryClass)) {
       const encrypted = this.encryptContent(baseRecord.content);
       stored.encryptedContent = encrypted.encryptedContent;
@@ -717,9 +734,16 @@ export class InMemoryTrustClassifiedMemoryPlane {
     const sessionNamespacePrefix = parsed.sessionId
       ? `tenant/${parsed.tenantId}/workspace/${parsed.workspaceId}/session/${parsed.sessionId}`
       : undefined;
-    const records = Array.from(this.byId.values())
-      .map((stored) => this.toExposedRecord(stored))
-      .filter((record) => {
+    // Semantic ranking applies only when a query text is provided and an embedder
+    // is configured; otherwise we keep the previous recency ordering. Ranking
+    // never changes which records are visible — the tenant/workspace/namespace
+    // filters below are unchanged — only their order.
+    const queryEmbedding =
+      this.options.embedder && parsed.queryText ? this.options.embedder.embed(parsed.queryText) : undefined;
+
+    const visible = Array.from(this.byId.values())
+      .map((stored) => ({ stored, record: this.toExposedRecord(stored) }))
+      .filter(({ record }) => {
         if (record.tenantId !== parsed.tenantId || record.workspaceId !== parsed.workspaceId) {
           return false;
         }
@@ -733,8 +757,18 @@ export class InMemoryTrustClassifiedMemoryPlane {
           return record.namespace.startsWith(sessionNamespacePrefix);
         }
         return true;
+      });
+
+    const records = visible
+      .sort((a, b) => {
+        if (queryEmbedding) {
+          const simA = a.stored.embedding ? cosineSimilarity(queryEmbedding, a.stored.embedding) : -1;
+          const simB = b.stored.embedding ? cosineSimilarity(queryEmbedding, b.stored.embedding) : -1;
+          if (simA !== simB) return simB - simA;
+        }
+        return new Date(b.record.updatedAt).getTime() - new Date(a.record.updatedAt).getTime();
       })
-      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+      .map(({ record }) => record);
     const classCounts = new Map<MemoryClass, number>();
     const filtered = records.filter((record) => {
       const current = classCounts.get(record.memoryClass) ?? 0;
