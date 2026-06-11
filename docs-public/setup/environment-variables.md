@@ -126,6 +126,7 @@ Override the default port for any service.
 | `SANDBOX_ROOT_DIR` | Filesystem root for sandboxed executions | `/tmp/manasvi-runs` |
 | `SANDBOX_MAX_OUTPUT_BYTES` | Maximum tool output size | `65536` |
 | `EXECUTION_SHELL_ALLOWED_COMMANDS` | Server-side allowlist for the shell-command tool (comma-separated). Callers cannot supply this. Empty = shell tool denied (fail-closed). | _(empty)_ |
+| `MCP_SERVERS_JSON` | MCP servers to host and expose as governed tools. See [MCP Tools](/docs/tools/mcp). MCP tools are approval-gated unless declared read-only. | _(empty)_ |
 | `EXECUTION_REPLAY_STORE_DIR` | Directory for durable consumed artifacts, nonces, and idempotency keys in execution-manager. Empty keeps in-memory behavior. | _(empty)_ |
 | `EXECUTION_REPLAY_RETENTION_SECONDS` | Retention window for execution-manager replay records. Keep this longer than approval/intent TTLs. | `3600` |
 | `EXECUTION_SANDBOX_CONTAINERIZED` | Set to `true` only when execution-manager is actually running inside an OS-isolated sandbox backend. Required for tools that declare native isolation needs. | `false` |

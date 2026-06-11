@@ -83,6 +83,7 @@ const sidebars: SidebarsConfig = {
             "tools/message-nodes-agents"
           ]
         },
+        "tools/mcp",
         "tools/troubleshooting"
       ]
     }

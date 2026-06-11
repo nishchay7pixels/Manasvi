@@ -238,6 +238,9 @@ If a policy rule is missing, the tool invocation returns `POLICY_DENIED` with re
 - [Automation Tools — cron, gateway](./automation-tools.md)
 - [Message, Nodes, and Agents List](./message-nodes-agents.md)
 
+### External tools
+- [MCP Tools](./mcp.md) — connect Model Context Protocol servers as governed tools
+
 ### Reference
 - [Tool Invocation Reference](./tool-invocation-reference.md) — all 30 tools with prompts and expected outputs
 - [Default Tool Sets](./default-sets.md)
