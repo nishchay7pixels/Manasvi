@@ -256,6 +256,9 @@ export type AgentRuntimeTransition = z.infer<typeof agentRuntimeTransitionSchema
 export const agentLoopConfigSchema = z.object({
   maxIterations: z.number().int().positive().max(20).default(6),
   maxConsecutiveFailures: z.number().int().positive().max(10).default(2),
+  maxSubagentDepth: z.number().int().nonnegative().max(5).default(2),
+  maxSubagentsPerTurn: z.number().int().positive().max(10).default(3),
+  maxSubagentIterations: z.number().int().positive().max(4).default(2),
   strictPlannerParsing: z.boolean().default(true)
 });
 export type AgentLoopConfig = z.infer<typeof agentLoopConfigSchema>;
