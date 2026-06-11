@@ -45,7 +45,13 @@ When an action requires approval:
 
 **Stale approvals**: The expiration time is cryptographically committed in the artifact. An old approval cannot authorize a new action.
 
-**Forged approvals**: The approval artifact is HMAC-SHA256 signed. Without the signing key, you cannot produce a valid forged artifact.
+**Forged approvals**: The approval artifact is signed. HMAC-SHA256 is the current compatibility path; ECDSA P-256 signing and verification primitives are available for asymmetric rollout. Without the relevant signing key, you cannot produce a valid forged artifact.
+
+## Implementation status
+
+The approval artifact security checks are implemented: signature verification, intent ID binding, payload hash binding, expiry, and nonce replay protection. Track A also added durable consumed-set support so approval nonces and consumed artifacts can survive service restarts when configured.
+
+The remaining production gap is lifecycle resume. A run that pauses for approval still needs durable run-state persistence plus a callback or polling path that resumes the agent after approval, revalidates the artifact, re-runs policy, and executes exactly once.
 
 ## The human sees the right thing
 

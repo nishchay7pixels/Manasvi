@@ -378,15 +378,27 @@ Google integration support currently includes:
 
 Manasvi is security-focused, not security-finished. Treat the current repository as a local/developer implementation and reference architecture unless you have reviewed and hardened the deployment.
 
+Track A production hardening has addressed several of the highest-leverage audit gaps:
+
+- Shell command execution now uses an operator-controlled server-side allowlist, not caller-supplied `allowedCommands`.
+- Extension runtime management routes are authenticated.
+- Policy decisions are forwarded to the audit service instead of living only in the policy service buffer.
+- Replay/idempotency protection can use durable consumed-set storage.
+- The memory plane has optional durable JSONL persistence.
+- ECDSA P-256 signing primitives exist for execution intents and approval artifacts, though service-wide asymmetric signing rollout is still pending.
+- Native-process tools are gated behind `EXECUTION_SANDBOX_CONTAINERIZED=true`; full OS-level sandboxing is still planned.
+
 Before production use:
 
-- Review sandbox-runtime and execution-manager isolation guarantees for your threat model.
+- Review sandbox-runtime and execution-manager isolation guarantees for your threat model. The current JavaScript-level sandbox is not a substitute for container, gVisor, or microVM isolation for untrusted/native workloads.
 - Keep management and service APIs private or authenticated.
 - Rotate local development secrets and use a real secret provider.
 - Review `docs-internal/audits/` and `docs-internal/security/`.
+- Review `docs-internal/progress/track-a-production-hardening.md` for the latest Track A status and verification evidence.
 - Validate policy sets in `configs/policies/default-policy-set.json`.
-- Confirm replay/tampering resistance, approval integrity, and audit storage requirements.
+- Confirm replay/tampering resistance, approval integrity, and audit storage requirements for your deployment topology.
 - Restrict filesystem, network egress, runtime execution, and plugin capabilities.
+- Do not treat human-in-the-loop approval as fully product-complete until async approval resume and a durable agent-run store are wired. Current approval artifacts are cryptographically meaningful, but runs that pause for approval still need callback/poll-driven resume work.
 - Do not expose Telegram, Slack, Google, or internal auth tokens in logs or prompts.
 
 ## Roadmap
@@ -394,12 +406,14 @@ Before production use:
 Current repository direction, based on docs and implementation milestones:
 
 - **CLI/operator experience** — command registry with grouped help, guided `setup`, `--json` output, doctor categories with `--fix`, `logs --follow`, `connect`/`connections` shortcuts, and governance visibility commands delivered. Next: approval queue operations, calendar write CLI, plugin/node transactional pairing.
-- **Sandbox hardening** — stronger isolation, egress controls, workspace controls, and runtime policy enforcement.
-- **Replay and tampering resistance** — durable verification for approvals, intents, and dispatch.
+- **Production durability** — extend durable storage beyond replay and memory into approvals, agent-run records, node registry, clarification state, and multi-instance service operation.
+- **Async approval resume** — persist paused agent runs and resume them after approval/rejection without losing the policy → approval → signed-intent → execution chain.
+- **Sandbox hardening** — implement a real container/microVM `SandboxBackend` for native-process and untrusted-code workloads.
+- **Replay and tampering resistance** — finish service wiring for asymmetric signing so verifiers hold public keys rather than shared HMAC signing secrets.
 - **Plugin provenance and isolation** — stronger plugin packaging, manifest review, and capability governance.
 - **Google integrations** — continue Gmail, Calendar, and future Drive/Docs capability work with policy binding.
 - **Policy authoring** — easier policy inspection, validation, and operator workflows.
-- **Audit dashboard** — clearer visibility into decisions, approvals, tool calls, and side effects.
+- **Audit dashboard** — clearer visibility into decisions, approvals, tool calls, side effects, and anomaly signals now that more producers are wired.
 - **Production deployment hardening** — authenticated service boundaries, secret management, observability, and deployment guides.
 
 ## Comparison / Positioning

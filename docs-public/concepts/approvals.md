@@ -8,7 +8,7 @@ description: How human sign-off works for sensitive actions
 
 ## What is an approval?
 
-An approval is a human decision to allow a specific action to proceed. When the policy service decides that an action requires sign-off, the agent pauses, sends an approval request, and waits.
+An approval is a human decision to allow a specific action to proceed. When the policy service decides that an action requires sign-off, the agent pauses and sends an approval request. The approval artifact itself is cryptographically meaningful; the remaining product work is the durable resume path that wakes a paused agent run after approval.
 
 Approvals exist because some actions are sensitive enough that no policy rule should automatically permit them — a human should always be in the loop.
 
@@ -30,6 +30,8 @@ The policy service can require approval based on:
 5. A human reviews and approves or rejects
 6. If approved, an **approval artifact** is issued — a cryptographically signed record of the approval
 7. The runtime verifies the artifact and proceeds with execution
+
+Current implementation note: step 7 is the intended full lifecycle. Today, a `REQUIRE_APPROVAL` run can stop at `awaiting_approval`; async callback/poll-driven resume with a durable agent-run store is still planned.
 
 ## Approval artifacts
 
@@ -61,6 +63,10 @@ If a human rejects an approval request, the agent is notified and can either:
 - Ask for clarification
 
 A rejection is recorded in the audit trail along with the reason.
+
+## Production note
+
+Do not treat approvals as a complete human-in-the-loop product loop until async resume is wired. The signed approval artifact prevents forgery, transfer, and replay, but a production workflow also needs durable paused-run state, a resume endpoint or queue, and exactly-once execution after approval.
 
 ## Related concepts
 

@@ -126,6 +126,21 @@ Override the default port for any service.
 | `SANDBOX_ROOT_DIR` | Filesystem root for sandboxed executions | `/tmp/manasvi-runs` |
 | `SANDBOX_MAX_OUTPUT_BYTES` | Maximum tool output size | `65536` |
 | `EXECUTION_SHELL_ALLOWED_COMMANDS` | Server-side allowlist for the shell-command tool (comma-separated). Callers cannot supply this. Empty = shell tool denied (fail-closed). | _(empty)_ |
+| `EXECUTION_REPLAY_STORE_DIR` | Directory for durable consumed artifacts, nonces, and idempotency keys in execution-manager. Empty keeps in-memory behavior. | _(empty)_ |
+| `EXECUTION_REPLAY_RETENTION_SECONDS` | Retention window for execution-manager replay records. Keep this longer than approval/intent TTLs. | `3600` |
+| `EXECUTION_SANDBOX_CONTAINERIZED` | Set to `true` only when execution-manager is actually running inside an OS-isolated sandbox backend. Required for tools that declare native isolation needs. | `false` |
+
+---
+
+## Durability and audit
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `MEMORY_PERSISTENCE_FILE` | Optional JSONL persistence file for the memory plane. Sensitive records remain encrypted at rest. | _(empty)_ |
+| `NODE_MANAGER_REPLAY_STORE_DIR` | Directory for durable node-manager dispatch nonce records. Empty keeps in-memory behavior. | _(empty)_ |
+| `NODE_AGENT_REPLAY_STORE_DIR` | Directory for durable node-agent dispatch/artifact replay records. Empty keeps in-memory behavior. | _(empty)_ |
+| `AUDIT_SERVICE_BASE_URL` | Base URL used by services that forward audit events. | `http://localhost:4107` |
+| `POLICY_AUDIT_FORWARDING_ENABLED` | Set to `false` to stop policy-service from forwarding decisions to audit-service. Keep enabled for governance evidence. | `true` |
 
 ---
 

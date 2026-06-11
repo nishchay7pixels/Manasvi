@@ -8,7 +8,9 @@ description: How Manasvi stores and retrieves context
 
 ## What it does
 
-The memory plane manages all persistent state: conversation history, agent notes, session context, and operator configuration. It exposes a unified interface for the orchestration plane to read and write context.
+The memory plane manages trust-classified context such as conversation history, agent notes, session context, and operator-controlled memory. It exposes a unified interface for the orchestration plane to read and write context.
+
+Current implementation note: the memory service supports optional JSONL persistence through `MEMORY_PERSISTENCE_FILE`, and sensitive memory remains encrypted at rest. Without that configuration, local memory remains process-local and is lost on restart. Multi-instance deployments should use a shared durable backend rather than per-process files.
 
 ## Memory stores
 
@@ -40,6 +42,8 @@ Session-scoped context:
 - In-progress task state
 
 The working store is cleared when a session ends.
+
+Persistence is separate from trust. A durable record still keeps its original trust class, tenant/workspace namespace, provenance, and promotion restrictions after reload.
 
 ### External store (low trust)
 

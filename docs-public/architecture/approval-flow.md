@@ -10,7 +10,9 @@ description: How sensitive actions get human sign-off
 
 The approval flow handles the pause-and-wait lifecycle when a sensitive action requires human confirmation before it can proceed.
 
-When policy returns `allow_with_approval`, execution does not proceed automatically. The approval flow takes over: it packages the request, routes it to a human reviewer, and waits for an authenticated response before returning control to the agent runtime.
+When policy returns `allow_with_approval`, execution does not proceed automatically. The approval flow packages the request, routes it to a human reviewer, and issues a signed approval artifact when the reviewer approves.
+
+Current implementation note: the approval artifacts and validation checks exist, but full async agent-run resume is still pending. A run can reach `awaiting_approval`; the remaining production work is to persist the paused run, receive or poll the approval decision, revalidate the artifact, re-run policy, and continue execution exactly once.
 
 ## The approval lifecycle
 
@@ -27,7 +29,7 @@ policy: allow_with_approval
 [Route to reviewer — same channel, admin channel, or webhook]
          │
          ▼
-[Wait for response]
+[Wait for response / durable resume pending]
          │
     ┌────┴────┐
     │         │
@@ -87,6 +89,12 @@ If explicitly rejected:
 - The rejection is recorded in the audit trail
 - The agent runtime receives a rejection response
 - The agent can inform the user and suggest alternatives
+
+## Current resume gap
+
+Manasvi's approval primitive is intentionally strong: approvals are signed, expiring, nonce-bound artifacts tied to an exact intent and payload hash. The product workflow still needs a durable run store and resume endpoint so a human approval can wake a paused agent run after the original HTTP request has ended.
+
+That follow-up should preserve the same security chain used for first execution: validate the approval artifact, reject consumed or expired artifacts, re-run policy as defense in depth, and only then execute.
 
 ## Related concepts
 
