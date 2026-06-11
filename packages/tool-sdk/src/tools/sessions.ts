@@ -542,26 +542,20 @@ const sessionsYieldSpec: BuiltInToolSpec = {
 // ── subagents ──────────────────────────────────────────────────────────────────
 
 const subagentsInputSchema = z.object({
-  operation: z.enum(["spawn", "list", "status", "terminate"]).default("list"),
-  agentDefinitionId: z.string().optional(),
-  subagentId: z.string().optional(),
-  input: z.record(z.unknown()).default({}),
+  operation: z.literal("spawn"),
+  goal: z.string().min(1),
+  allowedToolIds: z.array(z.string().min(1)).optional(),
+  maxIterations: z.number().int().positive().max(4).optional(),
   parentSessionId: z.string().optional()
 });
 
 const subagentsOutputSchema = z.object({
-  operation: z.string(),
-  subagents: z.array(
-    z.object({
-      subagentId: z.string(),
-      agentDefinitionId: z.string(),
-      status: z.string(),
-      createdAt: z.string()
-    })
-  ).optional(),
+  operation: z.literal("spawn"),
+  success: z.boolean(),
   subagentId: z.string().optional(),
   status: z.string().optional(),
-  success: z.boolean()
+  responseText: z.string().optional(),
+  summary: z.string().optional()
 });
 
 const subagentsSpec: BuiltInToolSpec = {
@@ -572,10 +566,10 @@ const subagentsSpec: BuiltInToolSpec = {
     name: "Subagents",
     version: "1.0.0",
     description:
-      "Creates, lists, inspects, or terminates subordinate agents running under the current principal's authority. " +
-      "Spawn operations create new agent instances from registered agent definitions. " +
-      "Subagents inherit the parent's tenant/workspace policy constraints. " +
-      "Approval required for spawn and terminate operations.",
+      "Spawns a subordinate agent turn under the current principal's authority. " +
+      "Subagents inherit the parent's tenant/workspace policy constraints and receive a narrower tool set. " +
+      "The requested allowedToolIds are intersected with the parent's tools; the runtime never grants a tool the parent lacks. " +
+      "Approval is required for spawn operations.",
     owner: "manasvi-platform",
     provider: "manasvi-core",
     type: "built_in",
@@ -592,12 +586,12 @@ const subagentsSpec: BuiltInToolSpec = {
     ],
     resourceClassesTouched: ["agent-definition", "execution-node", "session"],
     inputSchema: jsonSchemaObject(
-      ["operation"],
+      ["operation", "goal"],
       {
-        operation: prop("Operation: spawn a new subagent, list running subagents, check status, or terminate.", "string", { enum: ["spawn", "list", "status", "terminate"] }),
-        agentDefinitionId: prop("Agent definition ID (required for spawn).", "string"),
-        subagentId: prop("Subagent instance ID (required for status/terminate).", "string"),
-        input: prop("Input payload for the subagent (for spawn).", "object"),
+        operation: prop("Operation to perform. Only spawn is supported by the governed runtime.", "string", { enum: ["spawn"] }),
+        goal: prop("Plain-language goal for the child agent turn.", "string"),
+        allowedToolIds: prop("Requested child tool subset. The runtime intersects this with the parent's tools and never grants anything the parent lacks.", "array"),
+        maxIterations: prop("Optional child iteration limit. The runtime caps this to a small safe maximum.", "number"),
         parentSessionId: prop("Parent session ID for the spawned subagent.", "string")
       },
       "Input for the Subagents tool."
@@ -606,10 +600,11 @@ const subagentsSpec: BuiltInToolSpec = {
       ["operation", "success"],
       {
         operation: prop("The operation performed.", "string"),
-        subagents: prop("List of subagent records (for list operation).", "array"),
-        subagentId: prop("ID of the spawned or targeted subagent.", "string"),
-        status: prop("Subagent status (for status/terminate operations).", "string"),
-        success: prop("Whether the operation completed successfully.", "boolean")
+        success: prop("Whether the child run was started and completed its bounded turn.", "boolean"),
+        subagentId: prop("ID of the spawned subagent run.", "string"),
+        status: prop("Final status of the child run.", "string"),
+        responseText: prop("Final child response text, when available.", "string"),
+        summary: prop("Short summary for the parent to ingest as an observation.", "string")
       },
       "Output from the Subagents tool."
     ),
@@ -631,8 +626,8 @@ const subagentsSpec: BuiltInToolSpec = {
     },
     trustNotes: [
       "Subagents run under the parent's policy constraints — they cannot escalate privileges.",
-      "Spawn and terminate are approval-sensitive operations.",
-      "Subagent inputs/outputs are EXTERNAL_UNTRUSTED by default."
+      "allowedToolIds is only a requested subset; the runtime intersects it with the parent's tools.",
+      "Subagent output returns to the parent as MODEL_INTERMEDIATE and is never auto-promoted."
     ],
     tags: ["sessions", "subagent", "spawn", "approval-required"],
     status: "enabled",
@@ -643,14 +638,22 @@ const subagentsSpec: BuiltInToolSpec = {
   outputSchema: subagentsOutputSchema,
   examples: [
     {
-      description: "List running subagents",
-      input: { operation: "list" },
-      output: { operation: "list", subagents: [], success: true }
-    },
-    {
-      description: "Spawn a summariser subagent",
-      input: { operation: "spawn", agentDefinitionId: "agent-def:summariser", input: { document: "..." } },
-      output: { operation: "spawn", subagentId: "subagent:sum-abc", success: true }
+      description: "Spawn a bounded research subagent with read-only tools",
+      input: {
+        operation: "spawn",
+        goal: "Find the latest project notes and summarize blockers.",
+        allowedToolIds: ["tool.local-file-read", "tool.memory-search"],
+        maxIterations: 2,
+        parentSessionId: "session:parent-abc"
+      },
+      output: {
+        operation: "spawn",
+        subagentId: "subagent:sum-abc",
+        status: "completed",
+        success: true,
+        responseText: "Found two blockers in the project notes.",
+        summary: "Found two blockers in the project notes."
+      }
     }
   ]
 };
