@@ -16,6 +16,7 @@
   "dependencies": {
     "@manasvi/auth": "workspace:*",
     "@manasvi/contracts": "workspace:*",
+    "@manasvi/durable-store": "workspace:*",
     "@manasvi/service-runtime": "workspace:*",
     "zod": "^3.24.3"
   }

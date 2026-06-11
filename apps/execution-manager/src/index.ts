@@ -20,7 +20,9 @@ import {
   redactSecretsInObject
 } from "@manasvi/secrets-sdk";
 import { validateExecutionAuthorization } from "@manasvi/executor-sdk";
+import { DurableConsumedSet } from "@manasvi/durable-store";
 import { runSandboxedExecution } from "@manasvi/sandbox-runtime";
+import { join } from "node:path";
 import { validateToolInput, validateToolOutput } from "@manasvi/tool-sdk";
 import { respondJson, startHttpService } from "@manasvi/service-runtime";
 import { readJsonBody } from "@manasvi/service-runtime";
@@ -100,9 +102,25 @@ async function main(): Promise<void> {
       );
     }
   });
-  const consumedArtifacts = new Set<string>();
-  const consumedArtifactNonces = new Set<string>();
-  const processedIdempotencyKeys = new Set<string>();
+  // SF-004: replay/idempotency state is persisted to a durable store so a
+  // coordinated restart can no longer reopen a replay window within the artifact
+  // TTL. When no replay store dir is configured the sets are in-memory only
+  // (previous behaviour). Retention must exceed the artifact/intent TTL.
+  const replayStoreDir = config.replayStoreDir;
+  const durableOpts = (name: string) =>
+    replayStoreDir ? { filePath: join(replayStoreDir, name) } : {};
+  const consumedArtifacts = new DurableConsumedSet(durableOpts("consumed-artifacts.jsonl"));
+  const consumedArtifactNonces = new DurableConsumedSet(durableOpts("consumed-artifact-nonces.jsonl"));
+  const processedIdempotencyKeys = new DurableConsumedSet(durableOpts("processed-idempotency-keys.jsonl"));
+  await consumedArtifacts.load();
+  await consumedArtifactNonces.load();
+  await processedIdempotencyKeys.load();
+  const replayRetentionSeconds = config.replayRetentionSeconds;
+  const recordConsumed = async (artifactId: string, nonce: string, idempotencyToken: string): Promise<void> => {
+    await consumedArtifacts.add(artifactId, replayRetentionSeconds);
+    await consumedArtifactNonces.add(nonce, replayRetentionSeconds);
+    await processedIdempotencyKeys.add(idempotencyToken, replayRetentionSeconds);
+  };
   const integrityAuditEvents: Array<Record<string, unknown>> = [];
 
   const appendIntegrityAudit = (event: Record<string, unknown>): void => {
@@ -408,9 +426,7 @@ async function main(): Promise<void> {
           }
         }
         if (incoming.dryRun) {
-          consumedArtifacts.add(incoming.artifact.artifactId);
-          consumedArtifactNonces.add(incoming.artifact.nonce);
-          processedIdempotencyKeys.add(idempotencyToken);
+          await recordConsumed(incoming.artifact.artifactId, incoming.artifact.nonce, idempotencyToken);
           appendIntegrityAudit({
             eventType: "execution.integrity.artifact_consumed",
             intentId: incoming.intent.intentId,
@@ -446,9 +462,7 @@ async function main(): Promise<void> {
           sandboxRootDir: config.sandboxRootDir,
           maxOutputBytes: config.sandboxMaxOutputBytes
         });
-        consumedArtifacts.add(incoming.artifact.artifactId);
-        consumedArtifactNonces.add(incoming.artifact.nonce);
-        processedIdempotencyKeys.add(idempotencyToken);
+        await recordConsumed(incoming.artifact.artifactId, incoming.artifact.nonce, idempotencyToken);
         appendIntegrityAudit({
           eventType: "execution.integrity.artifact_consumed",
           intentId: incoming.intent.intentId,
@@ -704,9 +718,11 @@ async function main(): Promise<void> {
           }
         }
         if (incoming.dryRun) {
-          consumedArtifacts.add(incoming.contract.artifact.artifactId);
-          consumedArtifactNonces.add(incoming.contract.artifact.nonce);
-          processedIdempotencyKeys.add(idempotencyToken);
+          await recordConsumed(
+            incoming.contract.artifact.artifactId,
+            incoming.contract.artifact.nonce,
+            idempotencyToken
+          );
           appendIntegrityAudit({
             eventType: "execution.integrity.artifact_consumed",
             intentId: incoming.contract.intent.intentId,
@@ -739,9 +755,11 @@ async function main(): Promise<void> {
           sandboxRootDir: config.sandboxRootDir,
           maxOutputBytes: config.sandboxMaxOutputBytes
         });
-        consumedArtifacts.add(incoming.contract.artifact.artifactId);
-        consumedArtifactNonces.add(incoming.contract.artifact.nonce);
-        processedIdempotencyKeys.add(idempotencyToken);
+        await recordConsumed(
+          incoming.contract.artifact.artifactId,
+          incoming.contract.artifact.nonce,
+          idempotencyToken
+        );
         appendIntegrityAudit({
           eventType: "execution.integrity.artifact_consumed",
           intentId: incoming.contract.intent.intentId,

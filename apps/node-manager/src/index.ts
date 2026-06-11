@@ -24,6 +24,8 @@ import {
   buildServicePrincipalReference
 } from "@manasvi/auth";
 import { readJsonBody, respondJson, startHttpService } from "@manasvi/service-runtime";
+import { DurableConsumedSet } from "@manasvi/durable-store";
+import { join } from "node:path";
 import { z } from "zod";
 
 import { loadNodeManagerConfig } from "./config.js";
@@ -64,10 +66,13 @@ async function main(): Promise<void> {
   );
   const principalResolver = new PrincipalResolver(tokenService);
   const nodePlane = new NodeRegistry(config.heartbeatStaleSeconds * 1000);
-  // Track consumed dispatch nonces to prevent replay of dispatch artifacts.
-  // Scoped to this process lifetime — sufficient for replay resistance within
-  // the time window of a dispatch (nodeDispatchTimeoutMs).
-  const consumedDispatchNonces = new Set<string>();
+  // SF-004: track consumed dispatch nonces, durable when a replay store dir is
+  // configured so a restart cannot reopen a replay window within the dispatch
+  // validity window.
+  const consumedDispatchNonces = new DurableConsumedSet(
+    config.replayStoreDir ? { filePath: join(config.replayStoreDir, "consumed-dispatch-nonces.jsonl") } : {}
+  );
+  await consumedDispatchNonces.load();
 
   const pairingRequestSchema = z.object({
     nodeId: z.string().min(1),
@@ -580,7 +585,7 @@ async function main(): Promise<void> {
         });
         // Record the nonce as consumed immediately — if the HTTP send fails, the
         // dispatch will not be retried with the same nonce (node agent rejects it).
-        consumedDispatchNonces.add(dispatchNonce);
+        await consumedDispatchNonces.add(dispatchNonce, config.replayRetentionSeconds);
         if (payload.dryRun) {
           respondJson(res, 202, {
           schemaVersion: "1.0",

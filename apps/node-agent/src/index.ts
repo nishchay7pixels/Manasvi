@@ -7,7 +7,9 @@ import {
 } from "@manasvi/contracts";
 import { InternalTokenService, PrincipalResolver, buildServicePrincipalReference } from "@manasvi/auth";
 import { validateExecutionAuthorization } from "@manasvi/executor-sdk";
+import { DurableConsumedSet } from "@manasvi/durable-store";
 import { runSandboxedExecution } from "@manasvi/sandbox-runtime";
+import { join } from "node:path";
 import { readJsonBody, respondJson, startHttpService } from "@manasvi/service-runtime";
 import { validateToolInput, validateToolOutput } from "@manasvi/tool-sdk";
 
@@ -45,10 +47,18 @@ async function main(): Promise<void> {
     }
   );
   const principalResolver = new PrincipalResolver(runtimeTokenService);
-  // One-time dispatch nonce store — prevents replay of dispatch artifacts.
-  const consumedDispatchNonces = new Set<string>();
-  // In-memory artifact id store — prevents replay of the same approval artifact.
-  const consumedArtifactIds = new Set<string>();
+  // SF-004: one-time dispatch nonce + artifact id stores, durable when a replay
+  // store dir is configured so a restart cannot reopen a replay window.
+  const replayStoreDir = config.replayStoreDir;
+  const replayRetentionSeconds = config.replayRetentionSeconds;
+  const consumedDispatchNonces = new DurableConsumedSet(
+    replayStoreDir ? { filePath: join(replayStoreDir, "consumed-dispatch-nonces.jsonl") } : {}
+  );
+  const consumedArtifactIds = new DurableConsumedSet(
+    replayStoreDir ? { filePath: join(replayStoreDir, "consumed-artifact-ids.jsonl") } : {}
+  );
+  await consumedDispatchNonces.load();
+  await consumedArtifactIds.load();
 
   await startHttpService({
     config,
@@ -146,8 +156,8 @@ async function main(): Promise<void> {
         }
         // Mark both nonce and artifact as consumed before execution begins.
         // This ensures idempotent rejection even if execution throws.
-        consumedDispatchNonces.add(incoming.dispatchNonce);
-        consumedArtifactIds.add(incoming.approvedArtifact.artifactId);
+        await consumedDispatchNonces.add(incoming.dispatchNonce, replayRetentionSeconds);
+        await consumedArtifactIds.add(incoming.approvedArtifact.artifactId, replayRetentionSeconds);
         try {
           const input = validateToolInput(
             incoming.toolContract.manifest.toolId,

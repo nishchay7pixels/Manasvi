@@ -24,7 +24,11 @@ export const nodeAgentConfigSchema = baseServiceConfigSchema.extend({
     message: "At least one runtime token verification key is required"
   }),
   sandboxRootDir: z.string().min(1).default("/tmp/manasvi-node-agent-runs"),
-  sandboxMaxOutputBytes: z.number().int().positive().default(65536)
+  sandboxMaxOutputBytes: z.number().int().positive().default(65536),
+  // SF-004: durable replay store for dispatch nonces / artifact ids. In-memory
+  // only when unset. Retention must exceed the dispatch/artifact validity window.
+  replayStoreDir: z.string().min(1).optional(),
+  replayRetentionSeconds: z.number().int().positive().max(86400).default(3600)
 });
 
 export type NodeAgentConfig = z.infer<typeof nodeAgentConfigSchema>;
@@ -80,7 +84,11 @@ export async function loadNodeAgentConfig(): Promise<NodeAgentConfig> {
           return acc;
         }, {}),
       sandboxRootDir: env.SANDBOX_ROOT_DIR ?? "/tmp/manasvi-node-agent-runs",
-      sandboxMaxOutputBytes: Number(env.SANDBOX_MAX_OUTPUT_BYTES ?? 65536)
+      sandboxMaxOutputBytes: Number(env.SANDBOX_MAX_OUTPUT_BYTES ?? 65536),
+      ...(env.NODE_AGENT_REPLAY_STORE_DIR && env.NODE_AGENT_REPLAY_STORE_DIR.trim().length > 0
+        ? { replayStoreDir: env.NODE_AGENT_REPLAY_STORE_DIR.trim() }
+        : {}),
+      replayRetentionSeconds: Number(env.NODE_AGENT_REPLAY_RETENTION_SECONDS ?? 3600)
     })
   });
 }

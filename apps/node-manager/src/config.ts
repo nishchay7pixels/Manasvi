@@ -24,7 +24,10 @@ export const nodeManagerConfigSchema = baseServiceConfigSchema.extend({
   nodeCredentialSigningSecret: z.string().min(1),
   nodeCredentialVerificationKeys: z.record(z.string().min(1)).refine((value) => Object.keys(value).length > 0, {
     message: "At least one node credential verification key is required"
-  })
+  }),
+  // SF-004: durable replay store for dispatch nonces. In-memory only when unset.
+  replayStoreDir: z.string().min(1).optional(),
+  replayRetentionSeconds: z.number().int().positive().max(86400).default(3600)
 });
 
 export type NodeManagerConfig = z.infer<typeof nodeManagerConfigSchema>;
@@ -45,6 +48,10 @@ export async function loadNodeManagerConfig(): Promise<NodeManagerConfig> {
       nodeCredentialTtlSeconds: Number(env.NODE_CREDENTIAL_TTL_SECONDS ?? 300),
       heartbeatStaleSeconds: Number(env.NODE_HEARTBEAT_STALE_SECONDS ?? 90),
       nodeDispatchTimeoutMs: Number(env.NODE_DISPATCH_TIMEOUT_MS ?? 20000),
+      ...(env.NODE_MANAGER_REPLAY_STORE_DIR && env.NODE_MANAGER_REPLAY_STORE_DIR.trim().length > 0
+        ? { replayStoreDir: env.NODE_MANAGER_REPLAY_STORE_DIR.trim() }
+        : {}),
+      replayRetentionSeconds: Number(env.NODE_MANAGER_REPLAY_RETENTION_SECONDS ?? 3600),
       principalRegistryPath:
         env.PRINCIPAL_REGISTRY_PATH ?? "/tmp/manasvi/node-manager-principals.json",
       policyServiceBaseUrl: env.POLICY_SERVICE_BASE_URL ?? "http://localhost:4103",

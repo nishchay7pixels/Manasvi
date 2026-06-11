@@ -168,14 +168,22 @@ export function verifyApprovedIntentArtifact(
   return { ok: true };
 }
 
+/**
+ * Read-only set-like used for replay checks. A plain `Set<string>` satisfies
+ * this, as does a durable consumed set (see `@manasvi/durable-store`).
+ */
+export interface ReadonlyConsumedSetLike {
+  has(key: string): boolean;
+}
+
 export function validateExecutionAuthorization(input: {
   intent: unknown;
   artifact: unknown;
   verificationSecretsByKeyId: Record<string, string>;
   intentVerificationSecretsByKeyId?: Record<string, string>;
   now?: Date;
-  consumedArtifactIds?: Set<string>;
-  consumedArtifactNonces?: Set<string>;
+  consumedArtifactIds?: ReadonlyConsumedSetLike;
+  consumedArtifactNonces?: ReadonlyConsumedSetLike;
 }): IntentValidationResult {
   const parsedIntent = executionIntentSchema.safeParse(input.intent);
   if (!parsedIntent.success) {

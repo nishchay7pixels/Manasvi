@@ -12,6 +12,9 @@
       "path": "../../packages/contracts"
     },
     {
+      "path": "../../packages/durable-store"
+    },
+    {
       "path": "../../packages/service-runtime"
     }
   ],

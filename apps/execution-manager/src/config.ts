@@ -32,7 +32,14 @@ export const executionConfigSchema = baseServiceConfigSchema.extend({
     .default("read_only"),
   // SF-001: operator-controlled server-side shell command allowlist. Empty = shell
   // tool denied (fail-closed). Never sourced from tool invocation parameters.
-  shellCommandAllowedCommands: z.array(z.string().min(1)).default([])
+  shellCommandAllowedCommands: z.array(z.string().min(1)).default([]),
+  // SF-004: directory for durable replay/idempotency state. When unset, replay
+  // protection is in-memory only (lost on restart). Set in production.
+  replayStoreDir: z.string().min(1).optional(),
+  // Retention for consumed-artifact/nonce/idempotency keys. MUST exceed the
+  // approved-artifact and intent TTLs, otherwise a replay could land after the
+  // record is pruned but while the artifact is still valid.
+  replayRetentionSeconds: z.number().int().positive().max(86400).default(3600)
 });
 
 export type ExecutionManagerConfig = z.infer<typeof executionConfigSchema>;
@@ -145,6 +152,10 @@ export async function loadExecutionManagerConfig(): Promise<ExecutionManagerConf
         .split(",")
         .map((entry) => entry.trim())
         .filter((entry) => entry.length > 0),
+      ...(env.EXECUTION_REPLAY_STORE_DIR && env.EXECUTION_REPLAY_STORE_DIR.trim().length > 0
+        ? { replayStoreDir: env.EXECUTION_REPLAY_STORE_DIR.trim() }
+        : {}),
+      replayRetentionSeconds: Number(env.EXECUTION_REPLAY_RETENTION_SECONDS ?? 3600),
       executionControlToken:
         profile === "staging" || profile === "production"
           ? await secrets.require("EXECUTION_CONTROL_TOKEN")
